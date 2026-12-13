@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.2 (fix: центр FOV по центру экрана, меню не пропадает при повторном нажатии)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.3 (fix: FOV круг строго по центру слоя, линия цели от центра круга)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -1120,7 +1120,7 @@ addSection(espPage, "2D LAYER")
 addCycle(espPage, "Коррекция координат", "espCoord", OPT.coord)
 addSlider(espPage, "Сдвиг по X", "espOffX", -150, 150, 1, "px")
 addSlider(espPage, "Сдвиг по Y", "espOffY", -150, 150, 1, "px")
-addInfo(espPage, "«Авто» = без сдвига (верно почти везде). Если круг/линии уехали — попробуй +Inset или -Inset, либо подвинь ползунками.", 56)
+addInfo(espPage, "«Авто» = без сдвига (верно почти везде). Круг FOV всегда по центру экрана и от этих настроек не зависит. Если уехали линии/маркер — попробуй +Inset или -Inset, либо подвинь ползунками.", 70)
 addSection(espPage, "RADAR / WORLD")
 addToggle(espPage, "Мини-радар", "radar")
 addSlider(espPage, "Дальность радара", "radarRange", 50, 800, 10, "м")
@@ -1234,13 +1234,21 @@ local function setLine(f, a, b, th)
     f.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
     f.Rotation = math.deg(math.atan2(d.Y, d.X))
 end
+-- линия в локальных координатах espLayer (без eo): нужна, чтобы начинаться ровно из центра круга FOV
+local function setLineL(f, a, b, th)
+    local d = b - a
+    f.Size = UDim2.fromOffset(math.max(d.Magnitude, 1), th or 1)
+    f.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
+    f.Rotation = math.deg(math.atan2(d.Y, d.X))
+end
 
+-- FOV-круг: позиция задаётся от центра самого слоя (0.5/0.5), без eo и инсетов -> не уезжает ни на каких экранах
 local fovCircle = new("Frame", {
     AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
+    Size = UDim2.fromOffset(320, 320), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
 }, espLayer)
-corner(fovCircle, 999)
-local fovStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.5 }, fovCircle)
+new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, fovCircle)
+local fovStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, fovCircle)
 bind(fovStroke, "Color")
 -- точка прицела: 3px -> 2px
 local fovDot = new("Frame", {
@@ -1663,12 +1671,23 @@ local function frameStep(dt)
     local showFov = cfg.aim and cfg.showFov
     fovCircle.Visible = showFov
     fovDot.Visible = showFov
+
+    -- центр круга в локальных координатах espLayer:
+    -- режим «Центр» = ровно середина слоя (0.5/0.5), режим «Мышь» = курсор минус позиция слоя
+    local lpos = espLayer.AbsolutePosition
+    local mouseMode = cfg.aimCenter == "Мышь" and not isTouch
+        and UIS.MouseBehavior == Enum.MouseBehavior.Default
+    local centerL = mouseMode
+        and Vector2.new(c.X - lpos.X, c.Y - lpos.Y)
+        or (espLayer.AbsoluteSize / 2)
     if showFov then
-        local pos = vpos(round(c.X), round(c.Y))
+        local pos = mouseMode
+            and UDim2.fromOffset(round(centerL.X), round(centerL.Y))
+            or UDim2.fromScale(0.5, 0.5)
         fovCircle.Position = pos
         fovDot.Position = pos
         local d = round(cfg.fov * 2)
-        fovCircle.Size = UDim2.fromOffset(d, d)
+        if fovCircle.Size.X.Offset ~= d then fovCircle.Size = UDim2.fromOffset(d, d) end
     end
 
     silentTarget, silentPos, silentEnt = nil, nil, nil
@@ -1707,7 +1726,8 @@ local function frameStep(dt)
             local ax, ay = round(sp2.X), round(sp2.Y)
             lockRing.Visible, lockLine.Visible = true, true
             lockRing.Position = vpos(ax, ay)
-            setLine(lockLine, Vector2.new(c.X, c.Y), Vector2.new(ax, ay), 1)
+            -- линия идёт ровно из центра круга FOV к маркеру цели
+            setLineL(lockLine, centerL, Vector2.new(ax + eo.x, ay + eo.y), 1)
         end
     end
     if not drawn then lockRing.Visible, lockLine.Visible = false, false end
@@ -1945,7 +1965,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.2 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.3 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2119,7 +2139,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v14.2 запущен")
+    notify("Leo Hub v14.3 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
