@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.3 (fix: FOV круг строго по центру слоя, линия цели от центра круга)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.4 (fix: красный маркер строго на голове, без прыжков голова/торс)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -1555,6 +1555,7 @@ local function visible(e, cam, part, now)
     e.vT, e.vis = now, res
     return res
 end
+-- режим "Авто": гистерезис 25px, часть тела меняется только при явном перевесе (нет дёрганья голова<->торс)
 local function pickPart(e, cam, center)
     local m = cfg.aimPart
     local head = e.head
@@ -1565,7 +1566,12 @@ local function pickPart(e, cam, center)
         local b = cam:WorldToViewportPoint(e.hrp.Position)
         local da = (Vector2.new(a.X, a.Y) - center).Magnitude
         local db = (Vector2.new(b.X, b.Y) - center).Magnitude
-        return da <= db and head or e.hrp
+        local cur = e.autoPart
+        if not cur or not cur.Parent then cur = head end
+        if cur == head and da > db + 25 then cur = e.hrp
+        elseif cur == e.hrp and db > da + 25 then cur = head end
+        e.autoPart = cur
+        return cur
     end
     return e.hrp
 end
@@ -1718,9 +1724,17 @@ local function frameStep(dt)
     if not aimedCam then aimCF = nil end
     fovStroke.Transparency = silentTarget and 0.1 or 0.5
 
+    -- маркер цели ВСЕГДА на голове: без упреждения, дрожи, поправки по высоте и смены части тела
     local drawn = false
-    if silentTarget and cfg.showLock then
-        local sp2 = cam:WorldToViewportPoint(silentPos)
+    if silentTarget and cfg.showLock and silentEnt then
+        local mk = silentEnt.head
+        local mpos
+        if mk and mk.Parent then
+            mpos = mk.Position
+        else
+            mpos = silentEnt.hrp.Position + Vector3.new(0, 1.5, 0)
+        end
+        local sp2 = cam:WorldToViewportPoint(mpos)
         if sp2.Z > 0 then
             drawn = true
             local ax, ay = round(sp2.X), round(sp2.Y)
@@ -1965,7 +1979,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.3 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.4 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2139,7 +2153,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v14.3 запущен")
+    notify("Leo Hub v14.4 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
