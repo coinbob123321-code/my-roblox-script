@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14 (fix: "Out of local registers" -> script finally compiles)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.1 (fix: центр FOV в ландшафте, прицел/маркер меньше и тоньше, аим только внутри круга)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -251,7 +251,7 @@ local function safe(tag, fn, ...)
 end
 
 -- ============ окно ============
--- v14: UI хранит декор, чтобы не упереться в лимит 200 локальных переменных на функцию
+-- UI хранит декор, чтобы не упереться в лимит 200 локальных переменных на функцию
 local UI = {}
 local W, H = 580, 350
 local shell = new("Frame", {
@@ -1225,19 +1225,21 @@ local fovCircle = new("Frame", {
 corner(fovCircle, 999)
 local fovStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.5 }, fovCircle)
 bind(fovStroke, "Color")
+-- точка прицела: 3px -> 2px
 local fovDot = new("Frame", {
-    Size = UDim2.fromOffset(3, 3), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    BorderSizePixel = 0, BackgroundTransparency = 0.2, Visible = false,
+    Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BorderSizePixel = 0, BackgroundTransparency = 0.3, Visible = false,
 }, espLayer)
 bind(fovDot, "BackgroundColor3")
+-- маркер цели: 20px -> 10px, обводка 2 -> 1, настоящий круг
 local lockRing = new("Frame", {
-    Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false,
+    Size = UDim2.fromOffset(10, 10), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false,
 }, espLayer)
-corner(lockRing, 10)
-new("UIStroke", { Thickness = 2, Color = C(255, 60, 70) }, lockRing)
+corner(lockRing, 999)
+new("UIStroke", { Thickness = 1, Color = C(255, 60, 70) }, lockRing)
 local lockLine = new("Frame", {
     AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C(255, 60, 70),
-    BackgroundTransparency = 0.75, BorderSizePixel = 0, Visible = false,
+    BackgroundTransparency = 0.85, BorderSizePixel = 0, Visible = false,
 }, espLayer)
 
 -- ============ BILLBOARD ESP ============
@@ -1491,11 +1493,14 @@ getPing = function(now)
     end
     return pingC
 end
+-- центр берётся из реального размера GUI-слоя (верно в ландшафте на телефоне), а не из cam.ViewportSize
 local function aimCenter(cam)
     if cfg.aimCenter == "Мышь" and not isTouch and UIS.MouseBehavior == Enum.MouseBehavior.Default then
         return UIS:GetMouseLocation()
     end
-    return cam.ViewportSize / 2
+    local l = espLayer.AbsoluteSize
+    if l.X < 10 or l.Y < 10 then return cam.ViewportSize / 2 end
+    return espLayer.AbsolutePosition + l / 2
 end
 local function triggerHeld()
     local t = cfg.aimTrigger
@@ -1578,7 +1583,8 @@ local function getTarget(cam, center, now)
                     if on then
                         local d2 = (Vector2.new(sp2.X, sp2.Y) - center).Magnitude
                         local isSticky = cfg.sticky and stickyKey == e.key
-                        if d2 <= (isSticky and cfg.fov * 1.35 or cfg.fov) then
+                        -- строго внутри круга FOV, без расширения для залипшей цели
+                        if d2 <= cfg.fov then
                             local val = d2
                             if cfg.aimPriority == "Ближайший" then val = dist
                             elseif cfg.aimPriority == "Мало HP" then val = hp end
@@ -1924,7 +1930,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.1 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2098,7 +2104,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v14 запущен")
+    notify("Leo Hub v14.1 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
