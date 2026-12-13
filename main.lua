@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.1 (fix: центр FOV в ландшафте, прицел/маркер меньше и тоньше, аим только внутри круга)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.2 (fix: центр FOV по центру экрана, меню не пропадает при повторном нажатии)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -274,18 +274,33 @@ if workspace.CurrentCamera then
     connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), calcScale)
 end
 
--- открытие/закрытие
+-- открытие/закрытие (дебаунс 0.3с + токен, чтобы старый таймер не прятал меню после повторного открытия)
 local isOpen = true
+local openTok, lastToggle = 0, 0
 local function setOpen(v)
+    local now = os.clock()
+    if now - lastToggle < 0.3 then return end
+    lastToggle = now
     isOpen = v
+    openTok = openTok + 1
+    local tok = openTok
     sfx(SND.snap, 0.25, v and 1.6 or 0.8)
+    local target = baseScale * (cfg.uiScale / 100)
     if v then
         shell.Visible = true
         uiScale.Scale = 0.01
-        tw(uiScale, 0.3, { Scale = baseScale * (cfg.uiScale / 100) }, Enum.EasingStyle.Back)
+        tw(uiScale, 0.3, { Scale = target }, Enum.EasingStyle.Back)
+        task.delay(0.4, function()
+            if tok == openTok and isOpen then
+                shell.Visible = true
+                uiScale.Scale = target
+            end
+        end)
     else
         tw(uiScale, 0.18, { Scale = 0.01 })
-        task.delay(0.2, function() if not isOpen then shell.Visible = false end end)
+        task.delay(0.2, function()
+            if tok == openTok and not isOpen then shell.Visible = false end
+        end)
     end
 end
 
@@ -1204,7 +1219,9 @@ local function calcOffset(now)
     local bx, by = 0, 0
     if m == "+Inset" then bx, by = guiInsetC.X, guiInsetC.Y
     elseif m == "-Inset" then bx, by = -guiInsetC.X, -guiInsetC.Y end
-    eo.x, eo.y = bx + cfg.espOffX, by + cfg.espOffY
+    -- вычитаем абсолютную позицию слоя: координаты камеры -> локальные координаты espLayer
+    local lpos = espLayer.AbsolutePosition
+    eo.x, eo.y = bx + cfg.espOffX - lpos.X, by + cfg.espOffY - lpos.Y
 end
 local function vpos(x, y) return UDim2.fromOffset(x + eo.x, y + eo.y) end
 local function setText(l, s) if l.Text ~= s then l.Text = s end end
@@ -1493,14 +1510,12 @@ getPing = function(now)
     end
     return pingC
 end
--- центр берётся из реального размера GUI-слоя (верно в ландшафте на телефоне), а не из cam.ViewportSize
+-- центр = ровно середина вьюпорта камеры (туда WorldToViewportPoint проецирует взгляд)
 local function aimCenter(cam)
     if cfg.aimCenter == "Мышь" and not isTouch and UIS.MouseBehavior == Enum.MouseBehavior.Default then
         return UIS:GetMouseLocation()
     end
-    local l = espLayer.AbsoluteSize
-    if l.X < 10 or l.Y < 10 then return cam.ViewportSize / 2 end
-    return espLayer.AbsolutePosition + l / 2
+    return cam.ViewportSize / 2
 end
 local function triggerHeld()
     local t = cfg.aimTrigger
@@ -1930,7 +1945,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.1 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.2 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2104,7 +2119,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v14.1 запущен")
+    notify("Leo Hub v14.2 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
