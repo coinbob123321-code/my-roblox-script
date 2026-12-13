@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v15 (shooter patch: no-humanoid ents, soft bullet ray, deep remote spoof, mouse accumulator, LockCenter auto-switch, better team check)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.5 (fix: красный маркер цели = BillboardGui на Head, строго на голове)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -133,6 +133,7 @@ local function new(class, props, parent)
     o.Parent = parent
     return o
 end
+-- хакерский стиль: прямоугольники почти без скруглений, настоящие круги не трогаем
 local function corner(o, r)
     if r >= 8 and r <= 14 then r = 3 end
     return new("UICorner", { CornerRadius = UDim.new(0, r) }, o)
@@ -250,6 +251,7 @@ local function safe(tag, fn, ...)
 end
 
 -- ============ окно ============
+-- UI хранит декор, чтобы не упереться в лимит 200 локальных переменных на функцию
 local UI = {}
 local W, H = 580, 350
 local shell = new("Frame", {
@@ -272,6 +274,7 @@ if workspace.CurrentCamera then
     connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), calcScale)
 end
 
+-- открытие/закрытие (дебаунс 0.3с + токен, чтобы старый таймер не прятал меню после повторного открытия)
 local isOpen = true
 local openTok, lastToggle = 0, 0
 local function setOpen(v)
@@ -326,6 +329,7 @@ local orb2 = new("Frame", {
 corner(orb2, 140)
 renderers[#renderers + 1] = function() orb2.BackgroundColor3 = accent2 end
 
+-- сетка
 local gridLayer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0 }, bgLayer)
 for x = 0, W, 36 do
     local l = new("Frame", {
@@ -343,6 +347,7 @@ for i = 1, 11 do
     hLines[i] = { f = l, y = (i - 1) * (H / 11) }
 end
 
+-- матричный дождь
 local GLY = "01ABCDEF<>/\\|#$%&*+=?;:"
 local function rch()
     local n = math.random(1, #GLY)
@@ -369,6 +374,7 @@ for i = 1, RCOLS do
     lab.Position = UDim2.fromOffset(rain[i].x, rain[i].y)
 end
 
+-- частицы
 local fxLayer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, bgLayer)
 local parts = {}
 for i = 1, 18 do
@@ -381,6 +387,7 @@ for i = 1, 18 do
     parts[i] = { f = p, x = math.random(0, W), y = math.random(0, H), v = math.random(8, 30) }
 end
 
+-- скан-линия
 local scanFx = new("Frame", {
     Size = UDim2.new(1, 0, 0, 46), Position = UDim2.fromOffset(0, -50), BorderSizePixel = 0, ZIndex = 44,
 }, shell)
@@ -392,6 +399,7 @@ new("UIGradient", {
     }),
 }, scanFx)
 
+-- CRT-линии
 local crt = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 45 }, shell)
 for y = 0, H, 4 do
     new("Frame", {
@@ -400,6 +408,7 @@ for y = 0, H, 4 do
     }, crt)
 end
 
+-- уголки-скобки
 local brackets = {}
 for _, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
     local ax, ay = c[1], c[2]
@@ -417,6 +426,7 @@ for _, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
     brackets[#brackets + 1] = vbar
 end
 
+-- шапка
 local header = new("Frame", { Size = UDim2.new(1, 0, 0, 54), BackgroundTransparency = 1, ZIndex = 2 }, shell)
 local logo = new("Frame", {
     Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(14, 9), BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 3,
@@ -503,6 +513,7 @@ bind(fabStroke, "Color")
 bind(fab, "TextColor3")
 makeDrag(fab, fab, function() setOpen(not isOpen) end)
 
+-- экспорт того, что нужно анимациям и настройкам
 UI.orb1, UI.orb2, UI.hLines, UI.rainLayer, UI.rain, UI.fxLayer = orb1, orb2, hLines, rainLayer, rain, fxLayer
 UI.parts, UI.scanFx, UI.crt, UI.brackets, UI.RLEN, UI.rch = parts, scanFx, crt, brackets, RLEN, rch
 UI.titleR, UI.titleC, UI.titleGrad, UI.subLabel = titleR, titleC, titleGrad, subLabel
@@ -764,12 +775,8 @@ local function addInfo(page, text, h)
 end
 
 -- ============ сущности (игроки + опционально боты) ============
--- v15: команда определяется по Team, по TeamColor и по атрибуту "Team" (кастомные системы в шутерах)
 local function sameTeam(plr)
     if plr.Team ~= nil and lp.Team ~= nil then return plr.Team == lp.Team end
-    if not plr.Neutral and not lp.Neutral and plr.TeamColor == lp.TeamColor then return true end
-    local a, b = plr:GetAttribute("Team"), lp:GetAttribute("Team")
-    if a ~= nil and b ~= nil then return a == b end
     return false
 end
 local BLACKW = { "rig", "dummy", "localchar", "viewmodel", "preview", "mannequin", "statue", "display", "tutorial" }
@@ -818,11 +825,6 @@ local function hpOf(e)
     if h and h.Parent then return h.Health, math.max(h.MaxHealth, 1) end
     local ch = e.char
     local a = ch:GetAttribute("Health")
-    if type(a) ~= "number" then a = ch:GetAttribute("health") end
-    if type(a) ~= "number" then
-        local plr = e.key
-        if typeof(plr) == "Instance" and plr:IsA("Player") then a = plr:GetAttribute("Health") end
-    end
     if type(a) == "number" then
         local m = ch:GetAttribute("MaxHealth")
         return a, math.max(type(m) == "number" and m or a, 1)
@@ -886,8 +888,7 @@ local function refreshEnts(camPos, now)
         local char = plr.Character
         if plr ~= lp and char then
             local hum, hrp, head = getParts(char)
-            -- v15: Humanoid не обязателен (кастомные персонажи в шутерах), HP берётся из атрибутов через hpOf
-            if hrp and (not hum or hum.Health > 0) then
+            if hrp and hum and hum.Health > 0 then
                 local e = mkEnt(plr, false, char, hum, hrp, head)
                 e.gen = entGen
                 e.team = sameTeam(plr)
@@ -1000,7 +1001,7 @@ local function hitboxStep()
 end
 
 local scanRecoil, restoreRecoil
-do
+do -- отдача: всё внутри блока, наружу только scan/restore
 local recoilBackup = {}
 local function scanTool(tool)
     for _, d in ipairs(tool:GetDescendants()) do
@@ -1098,7 +1099,6 @@ addToggle(aimPage, "Залипание на цели", "sticky")
 addToggle(aimPage, "Пропускать с щитом", "skipFF")
 addToggle(aimPage, "Круг FOV", "showFov")
 addToggle(aimPage, "Маркер цели", "showLock")
-addInfo(aimPage, "Шутеры от первого лица: мышь залочена в центре, игра сама пишет камеру. В этом случае аим автоматически идёт через mousemoverel (если есть в экзекуторе).", 70)
 
 addSection(espPage, "ESP")
 addToggle(espPage, "Включить ESP", "esp")
@@ -1219,6 +1219,7 @@ local function calcOffset(now)
     local bx, by = 0, 0
     if m == "+Inset" then bx, by = guiInsetC.X, guiInsetC.Y
     elseif m == "-Inset" then bx, by = -guiInsetC.X, -guiInsetC.Y end
+    -- вычитаем абсолютную позицию слоя: координаты камеры -> локальные координаты espLayer
     local lpos = espLayer.AbsolutePosition
     eo.x, eo.y = bx + cfg.espOffX - lpos.X, by + cfg.espOffY - lpos.Y
 end
@@ -1233,6 +1234,7 @@ local function setLine(f, a, b, th)
     f.Rotation = math.deg(math.atan2(d.Y, d.X))
 end
 
+-- FOV-круг: позиция задаётся от центра самого слоя (0.5/0.5), без eo и инсетов -> не уезжает ни на каких экранах
 local fovCircle = new("Frame", {
     AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
     Size = UDim2.fromOffset(320, 320), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
@@ -1240,12 +1242,15 @@ local fovCircle = new("Frame", {
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, fovCircle)
 local fovStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, fovCircle)
 bind(fovStroke, "Color")
+-- точка прицела: 3px -> 2px
 local fovDot = new("Frame", {
     Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
     BorderSizePixel = 0, BackgroundTransparency = 0.3, Visible = false,
 }, espLayer)
 bind(fovDot, "BackgroundColor3")
 
+-- маркер цели: BillboardGui с Adornee = Head. 2D-проекцию делает сам движок в том же кадре,
+-- что и персонажа, поэтому маркер сидит ровно на голове: без смещений, инсетов и лага на быстрых целях
 local lockBB = new("BillboardGui", {
     Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(14, 14), LightInfluence = 0,
     ResetOnSpawn = false, Enabled = false, Active = false,
@@ -1494,13 +1499,14 @@ local function updateRadar(cam, lockKey)
 end
 
 -- ============ аимбот ============
+-- наружу из блока нужны только: silent*-переменные для хуков, trigHeld, hooked, getPing
 local silentTarget, silentPos, silentEnt, stickyKey = nil, nil, nil, nil
 local silentScrC = Vector2.zero
 local trigHeld, hooked = true, false
 local getPing
 
 do
-local aimCF = nil
+local aimCF = nil -- собственное состояние поворота камеры
 local pingC, pingT = 0, 0
 getPing = function(now)
     if now - pingT > 1 then
@@ -1510,6 +1516,7 @@ getPing = function(now)
     end
     return pingC
 end
+-- центр = ровно середина вьюпорта камеры (туда WorldToViewportPoint проецирует взгляд)
 local function aimCenter(cam)
     if cfg.aimCenter == "Мышь" and not isTouch and UIS.MouseBehavior == Enum.MouseBehavior.Default then
         return UIS:GetMouseLocation()
@@ -1546,6 +1553,7 @@ local function visible(e, cam, part, now)
     e.vT, e.vis = now, res
     return res
 end
+-- режим "Авто": гистерезис 25px, часть тела меняется только при явном перевесе (нет дёрганья голова<->торс)
 local function pickPart(e, cam, center)
     local m = cfg.aimPart
     local head = e.head
@@ -1602,6 +1610,7 @@ local function getTarget(cam, center, now)
                     if on then
                         local d2 = (Vector2.new(sp2.X, sp2.Y) - center).Magnitude
                         local isSticky = cfg.sticky and stickyKey == e.key
+                        -- строго внутри круга FOV, без расширения для залипшей цели
                         if d2 <= cfg.fov then
                             local val = d2
                             if cfg.aimPriority == "Ближайший" then val = dist
@@ -1632,19 +1641,10 @@ local function camAim(cam, pos, dt, now)
     aimCF = nw
     cam.CFrame = nw
 end
--- v15: накопитель дробной части, иначе медленные подводки (<1px за кадр) теряются при округлении mousemoverel
-local mAccX, mAccY = 0, 0
 local function mouseAim(cam, pos, center)
-    local s = cam:WorldToViewportPoint(pos)
+    local sp2 = cam:WorldToViewportPoint(pos)
     local k = math.clamp(1 / cfg.smooth, 0.05, 1)
-    mAccX = mAccX + (s.X - center.X) * k
-    mAccY = mAccY + (s.Y - center.Y) * k
-    local ix = mAccX >= 0 and math.floor(mAccX) or math.ceil(mAccX)
-    local iy = mAccY >= 0 and math.floor(mAccY) or math.ceil(mAccY)
-    if ix ~= 0 or iy ~= 0 then
-        mousemoverel(ix, iy)
-        mAccX, mAccY = mAccX - ix, mAccY - iy
-    end
+    mousemoverel((sp2.X - center.X) * k, (sp2.Y - center.Y) * k)
 end
 
 local lastSort, espWasOn = 0, false
@@ -1676,6 +1676,8 @@ local function frameStep(dt)
     fovCircle.Visible = showFov
     fovDot.Visible = showFov
 
+    -- центр круга в локальных координатах espLayer:
+    -- режим «Центр» = ровно середина слоя (0.5/0.5), режим «Мышь» = курсор минус позиция слоя
     local lpos = espLayer.AbsolutePosition
     local mouseMode = cfg.aimCenter == "Мышь" and not isTouch
         and UIS.MouseBehavior == Enum.MouseBehavior.Default
@@ -1703,10 +1705,8 @@ local function frameStep(dt)
             local ssp = cam:WorldToViewportPoint(pos)
             silentScrC = Vector2.new(ssp.X, ssp.Y)
             if trigHeld then
-                -- v15: при LockCenter (шутеры от 1-го лица) игра перезаписывает камеру -> аим идёт через mousemoverel
                 local m = cfg.aimMethod
-                local locked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
-                if mousemoverel and (m == "Мышь" or (locked and m ~= "Тихий")) then
+                if m == "Мышь" and mousemoverel then
                     pcall(mouseAim, cam, pos, c)
                 elseif m == "Камера" or m == "Камера+Тихий" or m == "Мышь" or (m == "Тихий" and not hooked) then
                     camAim(cam, pos, dt, now)
@@ -1722,6 +1722,8 @@ local function frameStep(dt)
     if not aimedCam then aimCF = nil end
     fovStroke.Transparency = silentTarget and 0.1 or 0.5
 
+    -- маркер цели: Adornee = Head, движок рисует ровно на голове
+    -- (без упреждения, дрожи, поправки по высоте и смены части тела)
     local lockOn = silentTarget ~= nil and cfg.showLock and silentEnt ~= nil
     if lockOn then
         local hd = silentEnt.head
@@ -1755,13 +1757,10 @@ do
 local wrap = newcclosure or function(f) return f end
 local mouse = lp:GetMouse()
 local function nearShooter(origin)
-    return (origin - camPosC).Magnitude < 120 or (origin - myPosC).Magnitude < 120 or (origin - toolPosC).Magnitude < 120
+    return (origin - camPosC).Magnitude < 70 or (origin - myPosC).Magnitude < 70 or (origin - toolPosC).Magnitude < 70
 end
--- v15: мягкий фильтр луча (минимальная длина 10, конус 0.7, радиус 120) — ловит дробовики, пистолеты и кастомные рейкасты
 local function bulletRay(origin, dir)
-    if dir.Magnitude < 10 then return false end
-    if dir.Unit:Dot(camLookC) < 0.7 then return false end
-    return nearShooter(origin)
+    return dir.Magnitude >= 25 and dir.Unit:Dot(camLookC) > 0.85 and nearShooter(origin)
 end
 local rollT, rollOk = 0, true
 local function silentOn()
@@ -1774,47 +1773,6 @@ local function silentOn()
         rollOk = math.random(1, 100) <= cfg.hitChance
     end
     return rollOk
-end
--- v15: глубокий спуф аргументов ремоутов: инстансы, точки, направления, CFrame, вложенные таблицы
-local function spoofArg(v, mp, depth)
-    local tv = typeof(v)
-    if tv == "Instance" then
-        if v:IsA("BasePart") and silentTarget then
-            local mdl = v:FindFirstAncestorOfClass("Model")
-            if mdl and mdl:FindFirstChildOfClass("Humanoid")
-                and not (lp.Character and v:IsDescendantOf(lp.Character)) then
-                return silentTarget, true
-            end
-        end
-    elseif tv == "Vector3" then
-        local mag = v.Magnitude
-        if mp and (v - mp).Magnitude < 12 then
-            return silentPos, true
-        end
-        if mag > 0.9 and mag < 1.1 and v:Dot(camLookC) > 0.9 then
-            return (silentPos - camPosC).Unit, true
-        end
-        local rel = v - camPosC
-        if rel.Magnitude > 10 and rel.Unit:Dot(camLookC) > 0.97 then
-            return silentPos, true
-        end
-    elseif tv == "CFrame" then
-        if mp and (v.Position - mp).Magnitude < 12 then
-            return CFrame.new(silentPos), true
-        end
-        if v.LookVector:Dot(camLookC) > 0.95 and (v.Position - camPosC).Magnitude < 15 then
-            return CFrame.lookAt(v.Position, silentPos), true
-        end
-    elseif tv == "table" and depth < 3 then
-        local copy, ch = {}, false
-        for k, x in pairs(v) do
-            local nv, c = spoofArg(x, mp, depth + 1)
-            copy[k] = nv
-            if c then ch = true end
-        end
-        if ch then return copy, true end
-    end
-    return v, false
 end
 local oldNC, oldIdx
 pcall(function()
@@ -1854,8 +1812,22 @@ pcall(function()
                     local mp = (okH and typeof(mh) == "CFrame") and mh.Position or nil
                     local ch = false
                     for i = 1, a.n do
-                        local nv, c = spoofArg(a[i], mp, 0)
-                        if c then a[i] = nv ch = true end
+                        local v = a[i]
+                        local tv = typeof(v)
+                        if tv == "Instance" and v:IsA("BasePart") then
+                            local mdl = v:FindFirstAncestorOfClass("Model")
+                            if mdl and silentTarget and mdl:FindFirstChildOfClass("Humanoid")
+                                and not (lp.Character and v:IsDescendantOf(lp.Character)) then
+                                a[i] = silentTarget
+                                ch = true
+                            end
+                        elseif tv == "Vector3" and mp and (v - mp).Magnitude < 12 then
+                            a[i] = silentPos
+                            ch = true
+                        elseif tv == "CFrame" and mp and (v.Position - mp).Magnitude < 12 then
+                            a[i] = CFrame.new(silentPos)
+                            ch = true
+                        end
                     end
                     if ch then
                         if setnamecallmethod then setnamecallmethod(m) end
@@ -1869,6 +1841,7 @@ pcall(function()
     end))
     hooked = true
 end)
+-- Mouse.Hit / Target / X / Y / UnitRay
 pcall(function()
     if not (hookmetamethod and checkcaller) then return end
     oldIdx = hookmetamethod(game, "__index", wrap(function(self, k)
@@ -1883,7 +1856,7 @@ pcall(function()
         return oldIdx(self, k)
     end))
 end)
-if not hooked then notify("нет hookmetamethod: аим через камеру/мышь") end
+if not hooked then notify("нет hookmetamethod: аим через камеру") end
 end
 
 -- ============ движение и прочее ============
@@ -1997,7 +1970,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v15 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.5 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2024,9 +1997,11 @@ connect(RunService.RenderStepped, function(rdt)
     UI.orb1.Position = UDim2.fromOffset(-90 + math.sin(t * 0.5) * 30, -120 + math.cos(t * 0.4) * 20)
     UI.orb2.Position = UDim2.fromOffset(W - 200 + math.cos(t * 0.45) * 30, H - 160 + math.sin(t * 0.55) * 20)
 
+    -- уголки пульсируют
     local bt = 0.05 + (math.sin(t * 4) * 0.5 + 0.5) * 0.45
     for _, b in ipairs(UI.brackets) do b.BackgroundTransparency = bt end
 
+    -- глитч заголовка
     if t > glT then
         glEnd = t + 0.14
         glT = t + math.random(25, 60) / 10
@@ -2040,6 +2015,7 @@ connect(RunService.RenderStepped, function(rdt)
         UI.titleR.TextTransparency, UI.titleC.TextTransparency = 1, 1
     end
 
+    -- печатающийся терминал
     local msg = SUBM[subI]
     local n = math.floor((t - subT0) * 16)
     if n > #msg + 28 then
@@ -2050,15 +2026,18 @@ connect(RunService.RenderStepped, function(rdt)
     end
     UI.subLabel.Text = "root@leo:~# " .. string.sub(msg, 1, math.min(n, #msg)) .. ((math.floor(t * 2.5) % 2 == 0) and "_" or " ")
 
+    -- сетка ползёт вниз
     for _, h in ipairs(UI.hLines) do
         h.y = (h.y + 12 * dt) % H
         h.f.Position = UDim2.fromOffset(0, round(h.y))
     end
 
+    -- скан-линия
     if cfg.scanFx then
         UI.scanFx.Position = UDim2.fromOffset(0, ((t * 95) % (H + 110)) - 56)
     end
 
+    -- матричный дождь
     if cfg.rain then
         local RLEN = UI.RLEN
         for _, c in ipairs(UI.rain) do
@@ -2166,7 +2145,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v15 запущен")
+    notify("Leo Hub v14.5 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
