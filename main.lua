@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v11 (hacker UI, fixed ESP/aim, players+bots only)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v12 (billboard ESP, aim independent from ESP, new UI)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -31,6 +31,7 @@ local alive = true
 local conns = {}
 local isTouch = UIS.TouchEnabled and not UIS.MouseEnabled
 local C = Color3.fromRGB
+local WHITE = Color3.new(1, 1, 1)
 local function connect(sig, fn) local c = sig:Connect(fn) conns[#conns + 1] = c return c end
 local function round(x) return math.floor(x + 0.5) end
 local function rname(n)
@@ -44,15 +45,15 @@ local cfg = {
     aim = false, aimMethod = "Камера+Тихий", aimPart = "Голова", aimTrigger = "Всегда", aimPriority = "К прицелу",
     fov = 160, smooth = 4, predict = 0, autoPredict = false, hitChance = 100, aimDist = 2000, humanize = 0,
     aimTeam = true, aimWall = false, sticky = true, skipFF = true, showFov = true, showLock = true,
-    headRand = false, remoteSpoof = true, bots = true, botSkipAnch = true,
-    esp = false, box = true, chams = true, names = true, health = true, hpText = false, dist = true, tool = false,
-    headDot = false, tracers = false, tracerFrom = "Снизу", espTeam = true, espDist = 3000, lineW = 1,
-    espCoord = "Авто", espOffX = 0, espOffY = 0,
+    headRand = false, remoteSpoof = true, bots = false, botSkipAnch = true,
+    esp = false, box = true, boxStyle = "Углы", chams = true, names = true, health = true, hpText = false,
+    dist = true, tool = false, headDot = false, tracers = false, tracerFrom = "Снизу", espTeam = true,
+    espDist = 3000, lineW = 2, espCoord = "Авто", espOffX = 0, espOffY = 0,
     radar = false, radarRange = 250, fullbright = false,
     speedOn = false, speed = 60, speedMode = "CFrame", jumpOn = false, jump = 80, infjump = false, bhop = false,
     noclip = false, fly = false, flySpeed = 120, fovOn = false, fovVal = 90, gravOn = false, grav = 60,
     noRecoil = false, hitbox = false, hitSize = 8,
-    antiAfk = true, antiKick = true, theme = "Матрица", uiScale = 100, sound = true, rain = true,
+    antiAfk = true, antiKick = true, theme = "Мята", uiScale = 100, sound = true, particles = true,
 }
 local OPT = {
     method = { "Камера+Тихий", "Камера", "Мышь", "Тихий" },
@@ -62,26 +63,26 @@ local OPT = {
     tracer = { "Снизу", "Центр" },
     speed = { "CFrame", "WalkSpeed" },
     coord = { "Авто", "Viewport", "Экран" },
+    boxStyle = { "Углы", "Рамка" },
 }
 local THEMES = {
-    ["Матрица"] = C(0, 255, 120), ["Кибер"] = C(0, 220, 255), ["Кровь"] = C(255, 50, 70),
-    ["Неон"] = C(190, 80, 255), ["Янтарь"] = C(255, 176, 0), ["Лёд"] = C(150, 205, 255),
+    ["Мята"] = C(0, 255, 170), ["Океан"] = C(0, 190, 255), ["Роза"] = C(255, 70, 130),
+    ["Фиалка"] = C(165, 105, 255), ["Золото"] = C(255, 190, 40), ["Лёд"] = C(150, 205, 255),
 }
-local themeNames = { "Матрица", "Кибер", "Кровь", "Неон", "Янтарь", "Лёд" }
+local themeNames = { "Мята", "Океан", "Роза", "Фиалка", "Золото", "Лёд" }
+local function mix2(c) return c:Lerp(C(125, 90, 255), 0.45) end
 local accent = THEMES[cfg.theme]
+local accent2 = mix2(accent)
 
-local BG, PANEL, PANEL2 = C(4, 7, 9), C(10, 16, 18), C(22, 34, 38)
-local TEXT, DIM, MUTED, OFF = C(224, 244, 236), C(150, 176, 170), C(88, 110, 108), C(40, 54, 56)
-local WHITE = Color3.new(1, 1, 1)
-local C_ENEMY, C_TEAM, C_BOT, C_LOCK = C(255, 70, 80), C(80, 255, 140), C(80, 210, 255), C(255, 235, 80)
-local MONO = Enum.Font.RobotoMono
+local BG, PANEL, PANEL2 = C(11, 13, 19), C(21, 25, 36), C(33, 39, 55)
+local TEXT, DIM, MUTED, OFF = C(236, 241, 250), C(164, 174, 194), C(102, 113, 134), C(52, 60, 79)
+local C_ENEMY, C_TEAM, C_BOT, C_LOCK = C(255, 80, 95), C(90, 255, 150), C(90, 215, 255), C(255, 235, 90)
+local FONT, FONTB, LOGO = Enum.Font.Ubuntu, Enum.Font.GothamBold, Enum.Font.GothamBlack
 
--- ============ звуки (встроенные rbxasset, без внешних id) ============
+-- ============ звуки ============
 local SND = {
-    click = "rbxasset://sounds/button.wav",
-    sw = "rbxasset://sounds/switch.wav",
-    ping = "rbxasset://sounds/electronicpingshort.wav",
-    snap = "rbxasset://sounds/snap.wav",
+    click = "rbxasset://sounds/button.wav", sw = "rbxasset://sounds/switch.wav",
+    ping = "rbxasset://sounds/electronicpingshort.wav", snap = "rbxasset://sounds/snap.wav",
 }
 local lastSfx = {}
 local function sfx(id, vol, speed)
@@ -100,17 +101,24 @@ local function sfx(id, vol, speed)
     end)
 end
 
-local renderers = {}
-local accentObjs = {}
+local renderers, accentObjs, gradObjs = {}, {}, {}
 local function bind(obj, prop)
     accentObjs[#accentObjs + 1] = { obj, prop }
     obj[prop] = accent
 end
+local function bindGrad(g)
+    gradObjs[#gradObjs + 1] = g
+    g.Color = ColorSequence.new(accent, accent2)
+end
 local function setAccent(c)
-    accent = c
+    accent, accent2 = c, mix2(c)
     for i = #accentObjs, 1, -1 do
         local b = accentObjs[i]
         if b[1].Parent then b[1][b[2]] = c else table.remove(accentObjs, i) end
+    end
+    for i = #gradObjs, 1, -1 do
+        local g = gradObjs[i]
+        if g.Parent then g.Color = ColorSequence.new(accent, accent2) else table.remove(gradObjs, i) end
     end
     for _, f in ipairs(renderers) do pcall(f) end
 end
@@ -134,7 +142,7 @@ local function isMove(i)
     return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch
 end
 
--- ============ gui + безопасный parent (gethui -> CoreGui -> PlayerGui) ============
+-- ============ gui + безопасный parent ============
 local gui = new("ScreenGui", {
     Name = rname(12), ResetOnSpawn = false, IgnoreGuiInset = true,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999,
@@ -161,6 +169,8 @@ do
     end
     if not done then gui.Parent = lp:WaitForChild("PlayerGui") end
 end
+-- контейнер для billboard-ESP (рядом с gui, рисуется в мировом пространстве)
+local espFolder = new("Folder", { Name = rname(8) }, gui.Parent)
 
 local function makeDrag(handle, target, onTap)
     local dragging, curInput, startIn, startPos, moved = false, nil, nil, nil, false
@@ -187,37 +197,30 @@ local function makeDrag(handle, target, onTap)
     end)
 end
 
--- ============ уведомления (терминальные) ============
+-- ============ уведомления ============
 local notifHolder = new("Frame", {
-    Size = UDim2.fromOffset(250, 300), Position = UDim2.new(1, -262, 0, 14), BackgroundTransparency = 1,
+    Size = UDim2.fromOffset(240, 300), Position = UDim2.new(1, -252, 0, 14), BackgroundTransparency = 1, ZIndex = 30,
 }, gui)
-new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, notifHolder)
+new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, notifHolder)
 local function notify(text)
-    local outer = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, notifHolder)
+    local outer = new("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, ZIndex = 30 }, notifHolder)
     local f = new("Frame", {
-        Size = UDim2.fromScale(1, 1), Position = UDim2.new(1, 60, 0, 0),
-        BackgroundColor3 = BG, BackgroundTransparency = 0.08, BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1), Position = UDim2.new(1, 60, 0, 0), BackgroundColor3 = BG,
+        BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 30,
     }, outer)
-    corner(f, 4)
-    local st = new("UIStroke", { Thickness = 1, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
+    corner(f, 10)
+    local st = new("UIStroke", { Thickness = 1.2, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, f)
     bind(st, "Color")
-    local bar = new("Frame", { Size = UDim2.new(0, 3, 1, 0), BorderSizePixel = 0 }, f)
-    bind(bar, "BackgroundColor3")
-    local lb = new("TextLabel", {
-        Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
-        Text = "", Font = MONO, TextSize = 12, TextColor3 = TEXT,
-        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+    local dot = new("Frame", { Size = UDim2.fromOffset(8, 8), Position = UDim2.new(0, 12, 0.5, -4), BorderSizePixel = 0, ZIndex = 31 }, f)
+    corner(dot, 4)
+    bind(dot, "BackgroundColor3")
+    new("TextLabel", {
+        Size = UDim2.new(1, -36, 1, 0), Position = UDim2.fromOffset(28, 0), BackgroundTransparency = 1,
+        Text = text, Font = FONT, TextSize = 13, TextColor3 = TEXT, TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 31,
     }, f)
     tw(f, 0.35, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back)
-    sfx(SND.ping, 0.25, 1.4)
-    task.spawn(function()
-        local full = "[+] " .. text
-        for i = 1, #full do
-            if not f.Parent then return end
-            lb.Text = string.sub(full, 1, i)
-            task.wait(0.012)
-        end
-    end)
+    sfx(SND.ping, 0.2, 1.4)
     task.delay(2.4, function()
         if f.Parent then
             tw(f, 0.25, { Position = UDim2.new(1, 60, 0, 0) })
@@ -242,17 +245,20 @@ local function safe(tag, fn, ...)
 end
 
 -- ============ окно ============
-local W, H = 540, 330
+local W, H = 580, 350
 local shell = new("Frame", {
     Size = UDim2.fromOffset(W, H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = BG, BorderSizePixel = 0, Active = true, ClipsDescendants = true,
+    BackgroundColor3 = BG, BorderSizePixel = 0, Active = true, ClipsDescendants = true, ZIndex = 10,
 }, gui)
-corner(shell, 6)
-local shellStroke = new("UIStroke", { Thickness = 1.8, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, shell)
+corner(shell, 14)
+new("UIGradient", {
+    Rotation = 90, Color = ColorSequence.new(C(16, 19, 29), C(8, 10, 15)),
+}, shell)
+local shellStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, shell)
 bind(shellStroke, "Color")
 local strokeGrad = new("UIGradient", {
     Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, C(50, 50, 50)),
+        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, C(60, 60, 70)),
         ColorSequenceKeypoint.new(1, WHITE),
     }),
 }, shellStroke)
@@ -270,95 +276,92 @@ if workspace.CurrentCamera then
     connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), calcScale)
 end
 
--- ============ хакерский фон: матричный дождь + затемнение + сканлайн ============
-local rainCols = {}
-local rainLayer
-do
-    rainLayer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0 }, shell)
-    local CH = "01ABCDEF<>/\\|{}[]#$%&*+=?"
-    local function rtext(n)
-        local t = {}
-        for i = 1, n do
-            local k = math.random(1, #CH)
-            t[i] = CH:sub(k, k)
-        end
-        return table.concat(t, "\n")
-    end
-    env.__leoRText = rtext
-    local cols = isTouch and 14 or 22
-    local cw = W / cols
-    for i = 1, cols do
-        local l = new("TextLabel", {
-            Size = UDim2.fromOffset(cw, 250), Position = UDim2.fromOffset((i - 1) * cw, -math.random(0, H)),
-            BackgroundTransparency = 1, Text = rtext(20), Font = MONO, TextSize = 11, TextTransparency = 0.68,
-            TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 0,
-        }, rainLayer)
-        bind(l, "TextColor3")
-        new("UIGradient", {
-            Rotation = 90,
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.8, 0.25), NumberSequenceKeypoint.new(1, 0),
-            }),
-        }, l)
-        rainCols[i] = { l = l, y = -math.random(0, H), v = math.random(45, 130) }
-    end
-    local ov = new("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundColor3 = BG, BackgroundTransparency = 0.22,
-        BorderSizePixel = 0, ZIndex = 1,
-    }, shell)
-    corner(ov, 6)
-end
-local scan = new("Frame", {
-    Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, -30), BorderSizePixel = 0, ZIndex = 3,
+-- фон: светящиеся орбы + частицы
+local orb1 = new("Frame", {
+    Size = UDim2.fromOffset(300, 300), Position = UDim2.fromOffset(-90, -120), BackgroundTransparency = 0.9,
+    BorderSizePixel = 0, ZIndex = 0,
 }, shell)
-bind(scan, "BackgroundColor3")
-new("UIGradient", {
-    Rotation = 90,
-    Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.9), NumberSequenceKeypoint.new(1, 1),
-    }),
-}, scan)
-
-local header = new("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1, ZIndex = 2 }, shell)
-local function titleLabel(col, tr, dx)
-    return new("TextLabel", {
-        Size = UDim2.fromOffset(150, 28), Position = UDim2.fromOffset(14 + dx, 3), BackgroundTransparency = 1,
-        Text = "LEO//HUB", TextColor3 = col, TextTransparency = tr, Font = Enum.Font.Arcade, TextSize = 22,
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
-    }, header)
+corner(orb1, 150)
+bind(orb1, "BackgroundColor3")
+local orb2 = new("Frame", {
+    Size = UDim2.fromOffset(280, 280), Position = UDim2.fromOffset(W - 200, H - 160), BackgroundTransparency = 0.92,
+    BorderSizePixel = 0, ZIndex = 0, BackgroundColor3 = accent2,
+}, shell)
+corner(orb2, 140)
+renderers[#renderers + 1] = function() orb2.BackgroundColor3 = accent2 end
+local fxLayer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, shell)
+local parts = {}
+for i = 1, 16 do
+    local s = math.random(2, 4)
+    local p = new("Frame", {
+        Size = UDim2.fromOffset(s, s), Position = UDim2.fromOffset(math.random(0, W), math.random(0, H)),
+        BackgroundTransparency = math.random(55, 85) / 100, BorderSizePixel = 0, ZIndex = 1,
+    }, fxLayer)
+    corner(p, 4)
+    bind(p, "BackgroundColor3")
+    parts[i] = { f = p, x = math.random(0, W), y = math.random(0, H), v = math.random(8, 28) }
 end
-local titleR = titleLabel(C(255, 40, 70), 1, 0)
-local titleC = titleLabel(C(0, 230, 255), 1, 0)
-local title = titleLabel(WHITE, 0, 0)
-local subLabel = new("TextLabel", {
-    Size = UDim2.fromOffset(180, 12), Position = UDim2.fromOffset(15, 28), BackgroundTransparency = 1,
-    Text = "root@leo:~$ v11_", Font = MONO, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
+
+-- шапка
+local header = new("Frame", { Size = UDim2.new(1, 0, 0, 54), BackgroundTransparency = 1, ZIndex = 2 }, shell)
+local logo = new("Frame", { Size = UDim2.fromOffset(36, 36), Position = UDim2.fromOffset(14, 9), BorderSizePixel = 0, ZIndex = 3 }, header)
+corner(logo, 10)
+bind(logo, "BackgroundColor3")
+local lg = new("UIGradient", { Rotation = 45 }, logo)
+bindGrad(lg)
+new("TextLabel", {
+    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "L", Font = LOGO, TextSize = 22,
+    TextColor3 = WHITE, ZIndex = 4,
+}, logo)
+local title = new("TextLabel", {
+    Size = UDim2.fromOffset(120, 24), Position = UDim2.fromOffset(60, 6), BackgroundTransparency = 1,
+    Text = "LEO HUB", Font = LOGO, TextSize = 20, TextColor3 = WHITE,
+    TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3,
 }, header)
-bind(subLabel, "TextColor3")
-local tgtLabel = new("TextLabel", {
-    Size = UDim2.fromOffset(86, 44), Position = UDim2.new(1, -216, 0, 0), BackgroundTransparency = 1,
-    Text = "цели:0", TextColor3 = DIM, Font = MONO, TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 2,
+local titleGrad = new("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, accent), ColorSequenceKeypoint.new(1, WHITE),
+    }),
+}, title)
+renderers[#renderers + 1] = function()
+    titleGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, accent), ColorSequenceKeypoint.new(1, WHITE),
+    })
+end
+new("TextLabel", {
+    Size = UDim2.fromOffset(140, 14), Position = UDim2.fromOffset(61, 30), BackgroundTransparency = 1,
+    Text = "v12  ·  billboard esp", Font = FONT, TextSize = 11, TextColor3 = MUTED,
+    TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3,
 }, header)
-local fpsLabel = new("TextLabel", {
-    Size = UDim2.fromOffset(70, 44), Position = UDim2.new(1, -128, 0, 0), BackgroundTransparency = 1,
-    Text = "-- fps", TextColor3 = DIM, Font = MONO, TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 2,
-}, header)
+
+local function chip(xRight, w)
+    local f = new("Frame", {
+        Size = UDim2.fromOffset(w, 24), Position = UDim2.new(1, -xRight, 0, 15), BackgroundColor3 = PANEL2,
+        BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 3,
+    }, header)
+    corner(f, 12)
+    return new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "--", Font = FONTB, TextSize = 11,
+        TextColor3 = DIM, ZIndex = 4,
+    }, f)
+end
+local tgtLabel = chip(268, 70)
+local pingLabel = chip(190, 66)
+local fpsLabel = chip(116, 68)
 local minBtn = new("TextButton", {
-    Size = UDim2.fromOffset(28, 26), Position = UDim2.new(1, -40, 0, 9), BackgroundColor3 = PANEL2,
-    Text = "_", TextColor3 = TEXT, Font = MONO, TextSize = 16, AutoButtonColor = false,
-    BorderSizePixel = 0, ZIndex = 3,
+    Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -44, 0, 12), BackgroundColor3 = PANEL2,
+    BackgroundTransparency = 0.2, Text = "-", TextColor3 = TEXT, Font = FONTB, TextSize = 18,
+    AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 3,
 }, header)
-corner(minBtn, 4)
+corner(minBtn, 10)
 makeDrag(header, shell)
 local hline = new("Frame", {
-    Size = UDim2.new(1, -20, 0, 1), Position = UDim2.fromOffset(10, 44), BorderSizePixel = 0, ZIndex = 2,
+    Size = UDim2.new(1, -28, 0, 1), Position = UDim2.fromOffset(14, 54), BorderSizePixel = 0, ZIndex = 2,
 }, shell)
 bind(hline, "BackgroundColor3")
 local hlineGrad = new("UIGradient", {
     Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 0.9),
+        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1),
     }),
 }, hline)
 
@@ -379,23 +382,26 @@ end
 connect(minBtn.Activated, function() setOpen(false) end)
 
 local fab = new("TextButton", {
-    Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0, 16, 0.5, -23), Text = "L", TextColor3 = WHITE,
-    Font = Enum.Font.Arcade, TextSize = 22, AutoButtonColor = false, BorderSizePixel = 0,
-    BackgroundColor3 = BG, BackgroundTransparency = 0.1,
+    Size = UDim2.fromOffset(48, 48), Position = UDim2.new(0, 16, 0.5, -24), Text = "L", TextColor3 = WHITE,
+    Font = LOGO, TextSize = 22, AutoButtonColor = false, BorderSizePixel = 0,
+    BackgroundColor3 = BG, BackgroundTransparency = 0.08, ZIndex = 20,
 }, gui)
-corner(fab, 8)
+corner(fab, 24)
 local fabStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, fab)
 bind(fabStroke, "Color")
 makeDrag(fab, fab, function() setOpen(not isOpen) end)
 
 -- ============ вкладки ============
 local sidebar = new("Frame", {
-    Size = UDim2.fromOffset(104, H - 58), Position = UDim2.fromOffset(8, 52), BackgroundTransparency = 1, ZIndex = 2,
+    Size = UDim2.fromOffset(110, H - 70), Position = UDim2.fromOffset(10, 64), BackgroundTransparency = 1, ZIndex = 2,
 }, shell)
 local content = new("Frame", {
-    Size = UDim2.fromOffset(W - 130, H - 58), Position = UDim2.fromOffset(120, 52),
+    Size = UDim2.fromOffset(W - 142, H - 70), Position = UDim2.fromOffset(128, 62),
     BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2,
 }, shell)
+local tabInd = new("Frame", { Size = UDim2.fromOffset(4, 20), Position = UDim2.fromOffset(0, 9), BorderSizePixel = 0, ZIndex = 6 }, sidebar)
+corner(tabInd, 2)
+bindGrad(new("UIGradient", { Rotation = 90 }, tabInd))
 local tabs, tabCount, curTab = {}, 0, nil
 
 local function selectTab(name, silent)
@@ -403,13 +409,13 @@ local function selectTab(name, silent)
     for n, t in pairs(tabs) do
         local on = n == name
         t.page.Visible = on
-        tw(t.btn, 0.15, { BackgroundTransparency = on and 0.1 or 1 })
-        t.btn.TextColor3 = on and accent or MUTED
-        t.bar.Visible = on
+        tw(t.btn, 0.15, { BackgroundTransparency = on and 0.25 or 1 })
+        t.btn.TextColor3 = on and TEXT or MUTED
         if on then
+            tw(tabInd, 0.22, { Position = UDim2.fromOffset(0, (t.idx - 1) * 42 + 9) }, Enum.EasingStyle.Quint)
             t.page.CanvasPosition = Vector2.zero
             if not silent then
-                t.page.Position = UDim2.fromOffset(18, 0)
+                t.page.Position = UDim2.fromOffset(16, 0)
                 tw(t.page, 0.28, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
             end
         end
@@ -425,21 +431,17 @@ local function addTab(name)
     }, content)
     bind(page, "ScrollBarImageColor3")
     new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, page)
-    new("UIPadding", { PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) }, page)
+    new("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10) }, page)
     local b = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), Position = UDim2.fromOffset(0, (tabCount - 1) * 44),
-        BackgroundColor3 = PANEL2, BackgroundTransparency = 1, Text = "  > " .. name, TextColor3 = MUTED,
-        Font = MONO, TextSize = 12, AutoButtonColor = false, BorderSizePixel = 0,
-        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3,
+        Size = UDim2.new(1, -8, 0, 38), Position = UDim2.fromOffset(8, (tabCount - 1) * 42),
+        BackgroundColor3 = PANEL2, BackgroundTransparency = 1, Text = name, TextColor3 = MUTED,
+        Font = FONT, TextSize = 14, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 4,
     }, sidebar)
-    corner(b, 4)
-    local bar = new("Frame", { Size = UDim2.new(0, 3, 0.7, 0), Position = UDim2.new(0, 0, 0.15, 0), BorderSizePixel = 0, Visible = false, ZIndex = 4 }, b)
-    bind(bar, "BackgroundColor3")
-    tabs[name] = { btn = b, page = page, bar = bar }
+    corner(b, 10)
+    tabs[name] = { btn = b, page = page, idx = tabCount }
     connect(b.Activated, function() selectTab(name) end)
     return page
 end
-renderers[#renderers + 1] = function() if curTab then selectTab(curTab, true) end end
 
 -- ============ элементы ============
 local orderN = 0
@@ -447,29 +449,30 @@ local function nxt() orderN = orderN + 1 return orderN end
 
 local function addSection(page, text)
     local l = new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, Text = "// " .. text, Font = MONO,
+        Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, Text = text, Font = FONTB,
         TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = nxt(), ZIndex = 2,
     }, page)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 6) }, l)
     bind(l, "TextColor3")
 end
 local function rowFrame(page, h)
     local r = new("Frame", {
-        Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = PANEL, BackgroundTransparency = 0.25,
+        Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = PANEL, BackgroundTransparency = 0.12,
         BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2,
     }, page)
-    corner(r, 5)
+    corner(r, 10)
     local st = new("UIStroke", { Thickness = 1, Color = PANEL2, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, r)
     return r, st
 end
 local function flash(st)
     st.Color = accent
-    tw(st, 0.35, { Color = PANEL2 })
+    tw(st, 0.4, { Color = PANEL2 })
 end
 local function rowLabel(r, text, w, h)
     return new("TextLabel", {
-        Size = UDim2.new(1, -(w or 70), 0, h or 40), Position = UDim2.fromOffset(12, 0),
-        BackgroundTransparency = 1, Text = text, TextColor3 = DIM, Font = MONO,
-        TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3,
+        Size = UDim2.new(1, -(w or 70), 0, h or 42), Position = UDim2.fromOffset(14, 0),
+        BackgroundTransparency = 1, Text = text, TextColor3 = DIM, Font = FONT,
+        TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3,
     }, r)
 end
 local function hitBtn(r)
@@ -479,23 +482,29 @@ local function hitBtn(r)
 end
 
 local function addToggle(page, text, key, cb)
-    local r, st = rowFrame(page, 40)
-    local lab = rowLabel(r, text, 80)
-    local chip = new("Frame", {
-        Size = UDim2.fromOffset(52, 22), Position = UDim2.new(1, -62, 0.5, -11), BackgroundColor3 = accent,
-        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3,
+    local r, st = rowFrame(page, 42)
+    local strip = new("Frame", {
+        Size = UDim2.fromOffset(3, 22), Position = UDim2.new(0, 0, 0.5, -11), BorderSizePixel = 0,
+        BackgroundTransparency = 1, ZIndex = 4,
     }, r)
-    corner(chip, 4)
-    local cs = new("UIStroke", { Thickness = 1, Color = OFF, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, chip)
-    local ct = new("TextLabel", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = MONO, TextSize = 11, Text = "OFF", ZIndex = 4,
-    }, chip)
+    corner(strip, 2)
+    bind(strip, "BackgroundColor3")
+    local lab = rowLabel(r, text, 80)
+    local pill = new("Frame", {
+        Size = UDim2.fromOffset(42, 22), Position = UDim2.new(1, -54, 0.5, -11), BackgroundColor3 = OFF,
+        BorderSizePixel = 0, ZIndex = 3,
+    }, r)
+    corner(pill, 11)
+    local knob = new("Frame", {
+        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(0, 3, 0.5, -8), BackgroundColor3 = WHITE,
+        BorderSizePixel = 0, ZIndex = 4,
+    }, pill)
+    corner(knob, 8)
     local function render()
         local on = cfg[key]
-        ct.Text = on and "ON" or "OFF"
-        tw(chip, 0.18, { BackgroundTransparency = on and 0.7 or 1, BackgroundColor3 = accent })
-        tw(cs, 0.18, { Color = on and accent or OFF })
-        tw(ct, 0.18, { TextColor3 = on and accent or MUTED })
+        tw(pill, 0.18, { BackgroundColor3 = on and accent or OFF })
+        tw(knob, 0.18, { Position = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8) }, Enum.EasingStyle.Back)
+        tw(strip, 0.18, { BackgroundTransparency = on and 0 or 1 })
         lab.TextColor3 = on and TEXT or DIM
     end
     renderers[#renderers + 1] = render
@@ -504,37 +513,43 @@ local function addToggle(page, text, key, cb)
         cfg[key] = not cfg[key]
         render()
         flash(st)
-        sfx(SND.sw, 0.45, cfg[key] and 1.25 or 0.85)
+        sfx(SND.sw, 0.4, cfg[key] and 1.25 or 0.85)
         if cb then pcall(cb, cfg[key]) end
-        notify(text .. ": " .. (cfg[key] and "ON" or "OFF"))
+        notify(text .. ": " .. (cfg[key] and "вкл" or "выкл"))
     end)
     render()
 end
 
 local function addSlider(page, text, key, min, max, step, suffix, cb)
     step = step or 1
-    local r = rowFrame(page, 54)
-    rowLabel(r, text, 110, 30)
-    local val = new("TextLabel", {
-        Size = UDim2.fromOffset(90, 30), Position = UDim2.new(1, -102, 0, 0), BackgroundTransparency = 1,
-        Font = MONO, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3,
+    local r = rowFrame(page, 58)
+    rowLabel(r, text, 120, 30)
+    local chipF = new("Frame", {
+        Size = UDim2.fromOffset(74, 20), Position = UDim2.new(1, -86, 0, 8), BackgroundColor3 = PANEL2,
+        BorderSizePixel = 0, ZIndex = 3,
     }, r)
+    corner(chipF, 10)
+    local val = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONTB, TextSize = 11, ZIndex = 4,
+    }, chipF)
     bind(val, "TextColor3")
     local hit = new("Frame", {
-        Size = UDim2.new(1, -28, 0, 24), Position = UDim2.fromOffset(14, 28), BackgroundTransparency = 1, Active = true, ZIndex = 3,
+        Size = UDim2.new(1, -28, 0, 26), Position = UDim2.fromOffset(14, 29), BackgroundTransparency = 1, Active = true, ZIndex = 3,
     }, r)
     local bar = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 4), Position = UDim2.new(0, 0, 0.5, -2), BackgroundColor3 = OFF, BorderSizePixel = 0, ZIndex = 3,
+        Size = UDim2.new(1, 0, 0, 6), Position = UDim2.new(0, 0, 0.5, -3), BackgroundColor3 = OFF, BorderSizePixel = 0, ZIndex = 3,
     }, hit)
-    corner(bar, 2)
-    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, ZIndex = 4 }, bar)
-    corner(fill, 2)
-    bind(fill, "BackgroundColor3")
+    corner(bar, 3)
+    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 4 }, bar)
+    corner(fill, 3)
+    bindGrad(new("UIGradient", {}, fill))
     local thumb = new("Frame", {
-        Size = UDim2.fromOffset(10, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
+        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
         BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5,
     }, bar)
-    corner(thumb, 3)
+    corner(thumb, 8)
+    local ts = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, thumb)
+    bind(ts, "Color")
     local function refresh()
         local p = (cfg[key] - min) / (max - min)
         fill.Size = UDim2.fromScale(p, 1)
@@ -557,6 +572,7 @@ local function addSlider(page, text, key, min, max, step, suffix, cb)
         if isPointer(i) then
             dragging, curInput = true, i
             page.ScrollingEnabled = false
+            tw(thumb, 0.1, { Size = UDim2.fromOffset(20, 20) })
             setX(i.Position.X)
         end
     end)
@@ -569,25 +585,30 @@ local function addSlider(page, text, key, min, max, step, suffix, cb)
         if dragging and isPointer(i) then
             dragging = false
             page.ScrollingEnabled = true
+            tw(thumb, 0.1, { Size = UDim2.fromOffset(16, 16) })
         end
     end)
     refresh()
 end
 
 local function addCycle(page, text, key, options, cb)
-    local r, st = rowFrame(page, 40)
-    rowLabel(r, text, 150)
-    local chip = new("TextLabel", {
-        Size = UDim2.fromOffset(130, 24), Position = UDim2.new(1, -142, 0.5, -12), BackgroundColor3 = PANEL2,
-        Text = "< " .. cfg[key] .. " >", Font = MONO, TextSize = 11, BorderSizePixel = 0, ZIndex = 3,
+    local r, st = rowFrame(page, 42)
+    rowLabel(r, text, 160)
+    local chipF = new("Frame", {
+        Size = UDim2.fromOffset(138, 26), Position = UDim2.new(1, -150, 0.5, -13), BackgroundColor3 = PANEL2,
+        BorderSizePixel = 0, ZIndex = 3,
     }, r)
-    corner(chip, 4)
-    bind(chip, "TextColor3")
+    corner(chipF, 13)
+    local chipT = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "<  " .. cfg[key] .. "  >",
+        Font = FONT, TextSize = 12, ZIndex = 4,
+    }, chipF)
+    bind(chipT, "TextColor3")
     local hit = hitBtn(r)
     connect(hit.Activated, function()
         local idx = table.find(options, cfg[key]) or 0
         cfg[key] = options[idx % #options + 1]
-        chip.Text = "< " .. cfg[key] .. " >"
+        chipT.Text = "<  " .. cfg[key] .. "  >"
         flash(st)
         sfx(SND.click, 0.3, 1.1)
         if cb then pcall(cb, cfg[key]) end
@@ -596,20 +617,19 @@ end
 
 local function addButton(page, text, cb, danger)
     local b = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38), Text = "[ " .. text .. " ]", Font = MONO, TextSize = 12,
-        AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = danger and C(190, 30, 40) or accent,
-        BackgroundTransparency = 0.82, TextColor3 = danger and C(255, 90, 100) or accent, LayoutOrder = nxt(), ZIndex = 3,
+        Size = UDim2.new(1, 0, 0, 40), Text = text, Font = FONT, TextSize = 14,
+        AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = danger and C(200, 40, 55) or WHITE,
+        TextColor3 = WHITE, LayoutOrder = nxt(), ZIndex = 3,
     }, page)
-    corner(b, 5)
-    local bs = new("UIStroke", { Thickness = 1, Color = danger and C(255, 70, 80) or accent, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
-    if not danger then
-        bind(b, "BackgroundColor3")
-        bind(b, "TextColor3")
-        bind(bs, "Color")
+    corner(b, 10)
+    if danger then
+        new("UIGradient", { Rotation = 0, Color = ColorSequence.new(C(220, 50, 70), C(150, 30, 60)) }, b)
+    else
+        bindGrad(new("UIGradient", { Rotation = 0 }, b))
     end
     connect(b.Activated, function()
-        b.BackgroundTransparency = 0.3
-        tw(b, 0.3, { BackgroundTransparency = 0.82 })
+        b.BackgroundTransparency = 0.45
+        tw(b, 0.3, { BackgroundTransparency = 0 })
         sfx(SND.sw, 0.4, 1)
         pcall(cb)
     end)
@@ -617,19 +637,26 @@ end
 local function addInfo(page, text, h)
     new("TextLabel", {
         Size = UDim2.new(1, 0, 0, h or 44), BackgroundTransparency = 1, TextWrapped = true, LayoutOrder = nxt(),
-        Text = text, TextColor3 = MUTED, Font = MONO, TextSize = 10,
+        Text = text, TextColor3 = MUTED, Font = FONT, TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 2,
     }, page)
 end
 
--- ============ сущности: ТОЛЬКО игроки и боты (Humanoid-NPC) ============
+-- ============ сущности (игроки + опционально боты) ============
 local function sameTeam(plr)
     if plr.Team ~= nil and lp.Team ~= nil then return plr.Team == lp.Team end
     return false
 end
-local BLACK = { rig = true, localchar = true, dummy = true, viewmodel = true, preview = true, mannequin = true }
+local BLACKW = { "rig", "dummy", "localchar", "viewmodel", "preview", "mannequin", "statue", "display", "tutorial" }
+local function badName(n)
+    n = string.lower(n)
+    for _, w in ipairs(BLACKW) do
+        if string.find(n, w, 1, true) then return true end
+    end
+    return false
+end
 local npcSet = {}
-local ents, entList, entN, lastScan = {}, {}, 0, 0
+local ents, entList, entN, entGen = {}, {}, 0, 0
 local camPosC, myPosC, camLookC, toolPosC = Vector3.zero, Vector3.zero, Vector3.new(0, 0, -1), Vector3.zero
 
 local function getParts(char)
@@ -661,7 +688,6 @@ connect(workspace.DescendantAdded, function(d)
     if d:IsA("Humanoid") then task.defer(regNpc, d) end
 end)
 
--- здоровье: Humanoid, либо атрибут/Value у модели
 local function hpOf(e)
     local h = e.hum
     if h and h.Parent then return h.Health, math.max(h.MaxHealth, 1) end
@@ -674,13 +700,13 @@ local function hpOf(e)
     return 100, 100
 end
 
--- ИСПРАВЛЕНО: габариты считаются ТОЛЬКО по частям тела (аксессуары, ауры, питомцы, эффекты игнорируются)
 local BODY = {
     Head = true, Torso = true, UpperTorso = true, LowerTorso = true,
     ["Left Arm"] = true, ["Right Arm"] = true, ["Left Leg"] = true, ["Right Leg"] = true,
     LeftUpperArm = true, LeftLowerArm = true, LeftHand = true, RightUpperArm = true, RightLowerArm = true, RightHand = true,
     LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true, RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
 }
+-- габариты по частям тела относительно HRP (аксессуары/ауры/питомцы игнорируются)
 local function measure(e)
     local hrp = e.hrp
     local baseY = hrp.Position.Y
@@ -711,59 +737,73 @@ local function measure(e)
     e.ar = math.clamp(wr * 1.7 / bh, 0.38, 0.72)
 end
 
+local espObjs = {}
+local destroyEsp
+
 local function mkEnt(key, bot, char, hum, hrp, head)
     local e = ents[key]
     if not e or e.char ~= char then
-        e = { key = key, bot = bot, char = char, vT = 0, jitT = 0, jit = Vector3.zero, mT = 0,
-            yt = 3, yb = -3, ar = 0.52, team = false, ff = false, name = "?" }
+        e = { key = key, bot = bot, char = char, vT = 0, jitT = 0, jit = Vector3.zero, mT = 0, ffT = 0, ff = false,
+            team = false, name = "?", yt = 2.7, yb = -3.1, ar = 0.52, rank = 1, dist = 0, vis = true }
         ents[key] = e
     end
     e.hum, e.hrp, e.head = hum, hrp, head
     return e
 end
 
-local function scanEntities(camPos)
-    local seen = {}
+-- каждый кадр строим список целей напрямую из Players (НЕ зависит от ESP)
+local function refreshEnts(camPos, now)
+    entGen = entGen + 1
     for _, plr in ipairs(Players:GetPlayers()) do
         local char = plr.Character
         if plr ~= lp and char then
             local hum, hrp, head = getParts(char)
-            if hrp then
+            if hrp and hum and hum.Health > 0 then
                 local e = mkEnt(plr, false, char, hum, hrp, head)
+                e.gen = entGen
                 e.team = sameTeam(plr)
                 e.name = plr.DisplayName
-                e.ff = char:FindFirstChildOfClass("ForceField") ~= nil
-                seen[plr] = true
+                if now - e.ffT > 0.25 then
+                    e.ffT = now
+                    e.ff = char:FindFirstChildOfClass("ForceField") ~= nil
+                end
             end
         end
     end
-    for model, hum in pairs(npcSet) do
-        if not model.Parent or hum.Parent ~= model then
-            npcSet[model] = nil
-        elseif cfg.bots and model ~= lp.Character and not Players:GetPlayerFromCharacter(model)
-            and not BLACK[string.lower(model.Name)] and hum.Health > 0 and model:IsDescendantOf(workspace) then
-            local _, hrp, head = getParts(model)
-            if hrp and head and not (cfg.botSkipAnch and hrp.Anchored) then
-                local e = mkEnt(model, true, model, hum, hrp, head)
-                e.name = string.sub(model.Name, 1, 18)
-                e.ff = model:FindFirstChildOfClass("ForceField") ~= nil
-                seen[model] = true
+    if cfg.bots then
+        for model, hum in pairs(npcSet) do
+            if not model.Parent or hum.Parent ~= model then
+                npcSet[model] = nil
+            elseif model ~= lp.Character and hum.Health > 0 and not badName(model.Name)
+                and not Players:GetPlayerFromCharacter(model) and model:IsDescendantOf(workspace) then
+                local _, hrp, head = getParts(model)
+                if hrp and head and not (cfg.botSkipAnch and hrp.Anchored) then
+                    local e = mkEnt(model, true, model, hum, hrp, head)
+                    e.gen = entGen
+                    e.name = string.sub(model.Name, 1, 18)
+                    if now - e.ffT > 0.25 then
+                        e.ffT = now
+                        e.ff = model:FindFirstChildOfClass("ForceField") ~= nil
+                    end
+                end
             end
         end
-    end
-    for k in pairs(ents) do
-        if not seen[k] then ents[k] = nil end
     end
     local n = 0
-    for _, e in pairs(ents) do
-        n = n + 1
-        entList[n] = e
-        e.dist = (e.hrp.Position - camPos).Magnitude
+    for k, e in pairs(ents) do
+        if e.gen ~= entGen then
+            ents[k] = nil
+            destroyEsp(k)
+        else
+            n = n + 1
+            entList[n] = e
+            e.dist = (e.hrp.Position - camPos).Magnitude
+        end
     end
     for i = n + 1, #entList do entList[i] = nil end
-    table.sort(entList, function(a, b) return a.dist < b.dist end)
     entN = n
 end
+local function byDist(a, b) return a.dist < b.dist end
 
 -- ============ персонаж / мир ============
 local flyVel, flyUp, flyDown, aimHeld = Vector3.zero, false, false, false
@@ -830,7 +870,6 @@ local function hitboxStep()
     end
 end
 
--- без отдачи: только значения внутри Tool
 local recoilBackup = {}
 local function scanTool(tool)
     for _, d in ipairs(tool:GetDescendants()) do
@@ -887,25 +926,25 @@ local function fpsBoost()
             i = i + 1
             if i % 400 == 0 then task.wait() end
         end
-        notify("FPS boost done")
+        notify("FPS boost готов")
     end)
 end
 
 -- ============ страницы ============
 do
-local aimPage = addTab("ПРИЦЕЛ")
-local espPage = addTab("ВИЗУАЛ")
-local plrPage = addTab("ИГРОК")
-local fightPage = addTab("БОЙ")
-local setPage = addTab("ОПЦИИ")
+local aimPage = addTab("Прицел")
+local espPage = addTab("Визуал")
+local plrPage = addTab("Игрок")
+local fightPage = addTab("Бой")
+local setPage = addTab("Опции")
 
-addSection(aimPage, "AIMBOT")
+addSection(aimPage, "АИМБОТ  ·  целится в игроков напрямую")
 addToggle(aimPage, "Аимбот", "aim")
 addCycle(aimPage, "Метод", "aimMethod", OPT.method)
 addCycle(aimPage, "Часть тела", "aimPart", OPT.part)
 addCycle(aimPage, "Приоритет", "aimPriority", OPT.prio)
 addCycle(aimPage, "Активация", "aimTrigger", OPT.trig)
-addSection(aimPage, "ЦЕЛИ (только игроки и боты)")
+addSection(aimPage, "ЦЕЛИ")
 addToggle(aimPage, "Боты (NPC с Humanoid)", "bots")
 addToggle(aimPage, "Боты: пропуск anchored", "botSkipAnch")
 addSection(aimPage, "ТОЧНОСТЬ")
@@ -926,9 +965,10 @@ addToggle(aimPage, "Пропускать с щитом", "skipFF")
 addToggle(aimPage, "Круг FOV", "showFov")
 addToggle(aimPage, "Маркер цели", "showLock")
 
-addSection(espPage, "ESP")
+addSection(espPage, "ESP  ·  привязан к телу игрока")
 addToggle(espPage, "Включить ESP", "esp")
 addToggle(espPage, "Рамка", "box")
+addCycle(espPage, "Стиль рамки", "boxStyle", OPT.boxStyle)
 addToggle(espPage, "Подсветка (чамсы)", "chams")
 addToggle(espPage, "Имя", "names")
 addToggle(espPage, "Полоска здоровья", "health")
@@ -940,12 +980,12 @@ addToggle(espPage, "Линии к целям", "tracers")
 addCycle(espPage, "Начало линий", "tracerFrom", OPT.tracer)
 addToggle(espPage, "Скрывать союзников", "espTeam")
 addSlider(espPage, "Дальность ESP", "espDist", 100, 6000, 50, "м")
-addSlider(espPage, "Толщина линий", "lineW", 1, 3, 1, "px")
-addSection(espPage, "КООРДИНАТЫ")
+addSlider(espPage, "Толщина линий", "lineW", 1, 4, 1, "px")
+addSection(espPage, "2D-СЛОЙ (линии, FOV, маркер)")
 addCycle(espPage, "Режим координат", "espCoord", OPT.coord)
 addSlider(espPage, "Сдвиг по X", "espOffX", -150, 150, 1, "px")
 addSlider(espPage, "Сдвиг по Y", "espOffY", -150, 150, 1, "px")
-addInfo(espPage, "Режим «Авто» сам выравнивает рамки. Если вдруг сместились — жми «Режим координат» по кругу.", 40)
+addInfo(espPage, "Рамка, имя, HP и точка рисуются в мире (billboard) и не смещаются. Сдвиги нужны только для линий/FOV, если они уехали.", 44)
 addSection(espPage, "РАДАР / МИР")
 addToggle(espPage, "Мини-радар", "radar")
 addSlider(espPage, "Дальность радара", "radarRange", 50, 800, 10, "м")
@@ -984,13 +1024,13 @@ addSlider(setPage, "Размер меню", "uiScale", 50, 140, 5, "%", function
     if isOpen then uiScale.Scale = baseScale * (cfg.uiScale / 100) end
 end)
 addToggle(setPage, "Звуки интерфейса", "sound")
-addToggle(setPage, "Матричный дождь", "rain", function(on) rainLayer.Visible = on end)
+addToggle(setPage, "Частицы на фоне", "particles", function(on) fxLayer.Visible = on end)
 addSection(setPage, "СИСТЕМА")
 addToggle(setPage, "Анти-АФК", "antiAfk")
 addToggle(setPage, "Анти-кик (клиентский)", "antiKick")
-addButton(setPage, "ПОВЫСИТЬ FPS", fpsBoost)
-addButton(setPage, "ПЕРЕЗАЙТИ НА СЕРВЕР", function()
-    notify("rejoin...")
+addButton(setPage, "Повысить FPS", fpsBoost)
+addButton(setPage, "Перезайти на сервер", function()
+    notify("перезаход...")
     pcall(function()
         if #Players:GetPlayers() <= 1 then
             TeleportService:Teleport(game.PlaceId, lp)
@@ -999,19 +1039,19 @@ addButton(setPage, "ПЕРЕЗАЙТИ НА СЕРВЕР", function()
         end
     end)
 end)
-addInfo(setPage, "Кнопка L — открыть/закрыть меню (её можно таскать). ПК: RightShift. Активация «Кнопка» — экранная кнопка ЦЕЛЬ.", 40)
-addButton(setPage, "ВЫГРУЗИТЬ СКРИПТ", function() if env.LeoHubUnload then env.LeoHubUnload() end end, true)
-selectTab("ПРИЦЕЛ", true)
+addInfo(setPage, "Кнопка L — открыть/закрыть меню (её можно таскать). ПК: RightShift. Активация «Кнопка» — экранная кнопка ЦЕЛЬ.", 44)
+addButton(setPage, "Выгрузить скрипт", function() if env.LeoHubUnload then env.LeoHubUnload() end end, true)
+selectTab("Прицел", true)
 end
 
 -- экранные кнопки (телефон)
 local function holdBtn(text, y, setter)
     local b = new("TextButton", {
-        Size = UDim2.fromOffset(58, 52), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, y),
-        BackgroundColor3 = BG, BackgroundTransparency = 0.2, Text = text, TextColor3 = TEXT,
-        Font = MONO, TextSize = 11, AutoButtonColor = false, Visible = false, BorderSizePixel = 0,
+        Size = UDim2.fromOffset(60, 52), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, y),
+        BackgroundColor3 = BG, BackgroundTransparency = 0.15, Text = text, TextColor3 = TEXT,
+        Font = FONT, TextSize = 12, AutoButtonColor = false, Visible = false, BorderSizePixel = 0, ZIndex = 15,
     }, gui)
-    corner(b, 6)
+    corner(b, 14)
     local s = new("UIStroke", { Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
     bind(s, "Color")
     connect(b.InputBegan, function(i) if isPointer(i) then setter(true) sfx(SND.click, 0.3, 1.5) end end)
@@ -1027,9 +1067,8 @@ connect(UIS.InputBegan, function(i, gpe)
     if i.KeyCode == Enum.KeyCode.RightShift or i.KeyCode == Enum.KeyCode.L then setOpen(not isOpen) end
 end)
 
--- ============ слой ESP ============
-local espLayer = new("Frame", { Size = UDim2.fromScale(1, 1), Position = UDim2.new(), BackgroundTransparency = 1 }, gui)
--- ИСПРАВЛЕНО: смещение viewport -> координаты gui считается автоматически (AbsolutePosition слоя)
+-- ============ 2D-слой (только линии, FOV-круг, маркер цели) ============
+local espLayer = new("Frame", { Size = UDim2.fromScale(1, 1), Position = UDim2.new(), BackgroundTransparency = 1, ZIndex = 1 }, gui)
 local eo = { x = 0, y = 0 }
 local function calcOffset()
     local m = cfg.espCoord
@@ -1045,6 +1084,7 @@ local function calcOffset()
 end
 local function vpos(x, y) return UDim2.fromOffset(x + eo.x, y + eo.y) end
 local function setText(l, s) if l.Text ~= s then l.Text = s end end
+local function sp(o, k, v) if o[k] ~= v then o[k] = v end end
 local function setLine(f, a, b, th)
     local off = Vector2.new(eo.x, eo.y)
     a, b = a + off, b + off
@@ -1059,186 +1099,213 @@ local fovCircle = new("Frame", {
     BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
 }, espLayer)
 corner(fovCircle, 999)
-local fovStroke = new("UIStroke", { Thickness = 1, Transparency = 0.5 }, fovCircle)
+local fovStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.5 }, fovCircle)
 bind(fovStroke, "Color")
 local lockRing = new("Frame", {
-    Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false,
+    Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false,
 }, espLayer)
-corner(lockRing, 9)
-new("UIStroke", { Thickness = 1.5, Color = C(255, 60, 70) }, lockRing)
+corner(lockRing, 10)
+new("UIStroke", { Thickness = 2, Color = C(255, 70, 80) }, lockRing)
 local lockLine = new("Frame", {
-    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C(255, 60, 70),
-    BackgroundTransparency = 0.8, BorderSizePixel = 0, Visible = false,
+    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C(255, 70, 80),
+    BackgroundTransparency = 0.75, BorderSizePixel = 0, Visible = false,
 }, espLayer)
 
-local espObjs = {}
-local chamBudget = 31
-local function makeEsp(key)
-    local o = { hp = 1, toolT = 0, tool = "" }
-    o.out = new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, espLayer)
-    o.outStroke = new("UIStroke", {
-        Thickness = 3, Color = Color3.new(0, 0, 0), Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-    }, o.out)
-    o.box = new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, espLayer)
-    o.stroke = new("UIStroke", { Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.box)
-    o.name = new("TextLabel", {
-        Size = UDim2.fromOffset(200, 14), BackgroundTransparency = 1, Visible = false,
-        Font = MONO, TextSize = 12, TextStrokeTransparency = 0.25,
-    }, espLayer)
-    o.info = new("TextLabel", {
-        Size = UDim2.fromOffset(200, 14), BackgroundTransparency = 1, Visible = false,
-        Font = MONO, TextSize = 11, TextStrokeTransparency = 0.25, TextColor3 = C(235, 240, 248),
-    }, espLayer)
+-- ============ BILLBOARD ESP ============
+-- рамка/hp/имя/точка — BillboardGui, привязанные к HRP/голове: считаются движком, не прыгают и не смещаются
+local function makeEsp(e)
+    local o = { hp = 1, toolT = 0, tool = "", yt = e.yt, yb = e.yb, ar = e.ar }
+    o.bb = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromScale(2.6, 6), LightInfluence = 0,
+        ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
+    o.full = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, o.bb)
+    o.fullStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.full)
+    o.bars = {}
+    for _, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+        local sx, sy = c[1], c[2]
+        local hb = new("Frame", {
+            Size = UDim2.new(0.34, 0, 0, 2), AnchorPoint = Vector2.new(sx, sy), Position = UDim2.fromScale(sx, sy),
+            BorderSizePixel = 0,
+        }, o.bb)
+        local vb = new("Frame", {
+            Size = UDim2.new(0, 2, 0.22, 0), AnchorPoint = Vector2.new(sx, sy), Position = UDim2.fromScale(sx, sy),
+            BorderSizePixel = 0,
+        }, o.bb)
+        new("UIStroke", { Thickness = 1, Color = Color3.new(0, 0, 0), Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, hb)
+        new("UIStroke", { Thickness = 1, Color = Color3.new(0, 0, 0), Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, vb)
+        o.bars[#o.bars + 1] = hb
+        o.bars[#o.bars + 1] = vb
+    end
     o.hpBack = new("Frame", {
-        BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.4, BorderSizePixel = 0, Visible = false,
-    }, espLayer)
+        Size = UDim2.new(0, 4, 1, 0), Position = UDim2.new(0, -8, 0, 0), BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 0.35, BorderSizePixel = 0,
+    }, o.bb)
     o.hpFill = new("Frame", {
         Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), BorderSizePixel = 0,
     }, o.hpBack)
-    o.tracer = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundTransparency = 0.55, Visible = false,
-    }, espLayer)
-    o.dot = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundTransparency = 0.2, Visible = false,
-    }, espLayer)
-    corner(o.dot, 99)
+    o.top = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(240, 18), SizeOffset = Vector2.new(0, 0.5),
+        LightInfluence = 0, ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
+    o.nameL = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, TextSize = 15,
+        TextStrokeTransparency = 0.2, TextStrokeColor3 = Color3.new(0, 0, 0), TextYAlignment = Enum.TextYAlignment.Bottom,
+    }, o.top)
+    o.bot = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(240, 16), SizeOffset = Vector2.new(0, -0.5),
+        LightInfluence = 0, ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
+    o.infoL = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, TextSize = 13,
+        TextStrokeTransparency = 0.2, TextStrokeColor3 = Color3.new(0, 0, 0), TextColor3 = C(236, 242, 250),
+        TextYAlignment = Enum.TextYAlignment.Top,
+    }, o.bot)
+    o.dotG = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(8, 8), LightInfluence = 0,
+        ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
+    o.dot = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0 }, o.dotG)
+    corner(o.dot, 4)
+    new("UIStroke", { Thickness = 1, Color = Color3.new(0, 0, 0), ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.dot)
     o.hl = new("Highlight", {
-        FillTransparency = 0.65, OutlineTransparency = 0.25,
-        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Enabled = false,
-    }, gui)
-    espObjs[key] = o
+        FillTransparency = 0.65, OutlineTransparency = 0.2, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Enabled = false,
+    }, espFolder)
+    o.tracer = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundTransparency = 0.45, Visible = false,
+    }, espLayer)
+    espObjs[e.key] = o
     return o
 end
 local function hideEsp(o)
-    o.out.Visible = false
-    o.box.Visible = false
-    o.name.Visible = false
-    o.info.Visible = false
-    o.hpBack.Visible = false
-    o.tracer.Visible = false
-    o.dot.Visible = false
+    o.bb.Enabled = false
+    o.top.Enabled = false
+    o.bot.Enabled = false
+    o.dotG.Enabled = false
     o.hl.Enabled = false
+    o.tracer.Visible = false
 end
-local function destroyEsp(key)
+destroyEsp = function(key)
     local o = espObjs[key]
     if o then
-        for _, k in ipairs({ "out", "box", "name", "info", "hpBack", "tracer", "dot", "hl" }) do pcall(function() o[k]:Destroy() end) end
+        for _, k in ipairs({ "bb", "top", "bot", "dotG", "hl", "tracer" }) do pcall(function() o[k]:Destroy() end) end
         espObjs[key] = nil
     end
 end
 
-local function drawEsp(e, cam, camPos, vp, lockKey, now)
+local function drawEsp(e, cam, vp, lockKey, now)
     local o = espObjs[e.key]
-    local hrp = e.hrp
     local hp, mhp = hpOf(e)
-    local on = hrp.Parent ~= nil and hp > 0 and not (cfg.espTeam and e.team)
-    local dist = 0
-    if on then
-        dist = (hrp.Position - camPos).Magnitude
-        on = dist <= cfg.espDist
-    end
+    local on = cfg.esp and e.hrp.Parent ~= nil and hp > 0 and not (cfg.espTeam and e.team) and e.dist <= cfg.espDist
     if not on then
         if o then hideEsp(o) end
         return
     end
-    if now - e.mT > 0.4 then
+    if now - e.mT > 0.3 then
         e.mT = now
         measure(e)
     end
-    local rp = hrp.Position
-    local t = cam:WorldToViewportPoint(rp + Vector3.new(0, e.yt + 0.15, 0))
-    local b = cam:WorldToViewportPoint(rp + Vector3.new(0, e.yb - 0.1, 0))
-    if t.Z <= 0 or b.Z <= 0 then
-        if o then hideEsp(o) end
-        return
-    end
-    local h = math.abs(b.Y - t.Y)
-    if h < 2 or h > 4000 then
-        if o then hideEsp(o) end
-        return
-    end
-    local w = h * e.ar
-    local x = round((t.X + b.X) * 0.5 - w * 0.5)
-    local y = round(math.min(t.Y, b.Y))
-    w, h = math.max(2, round(w)), math.max(2, round(h))
-    if x + w < 0 or x > vp.X or y + h < 0 or y > vp.Y then
-        if o then hideEsp(o) end
-        return
-    end
-    local cx = x + w * 0.5
-    o = o or makeEsp(e.key)
+    o = o or makeEsp(e)
+    o.yt = o.yt + (e.yt - o.yt) * 0.25
+    o.yb = o.yb + (e.yb - o.yb) * 0.25
+    o.ar = o.ar + (e.ar - o.ar) * 0.25
+    local yTop, yBot = o.yt + 0.2, o.yb - 0.15
+    local height = math.max(yTop - yBot, 1)
+    local center = (yTop + yBot) * 0.5
     local isLock = lockKey ~= nil and e.key == lockKey
     local col = isLock and C_LOCK or (e.bot and C_BOT or (e.team and C_TEAM or C_ENEMY))
     local th = cfg.lineW
 
-    local cham = cfg.chams and chamBudget > 0
-    if cham then
-        chamBudget = chamBudget - 1
-        o.hl.Adornee = e.char
-        o.hl.FillColor = col
-        o.hl.OutlineColor = WHITE
+    -- рамка
+    local bb = o.bb
+    sp(bb, "Adornee", e.hrp)
+    bb.Size = UDim2.fromScale(height * o.ar, height)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, center, 0)
+    sp(bb, "MaxDistance", cfg.espDist)
+    bb.Enabled = cfg.box or cfg.health
+    local full = cfg.box and cfg.boxStyle == "Рамка"
+    o.full.Visible = full
+    o.fullStroke.Color = col
+    o.fullStroke.Thickness = th
+    local corners = cfg.box and cfg.boxStyle == "Углы"
+    for _, f in ipairs(o.bars) do
+        f.Visible = corners
+        f.BackgroundColor3 = col
+        if f.Size.X.Offset ~= 0 then
+            if f.Size.Y.Offset ~= th then f.Size = UDim2.new(0.34, 0, 0, th) end
+        elseif f.Size.X.Offset == 0 and f.Size.Y.Scale ~= 0 then
+            -- вертикальная палка: толщина = th
+            if f.Size.X.Offset ~= th then f.Size = UDim2.new(0, th, 0.22, 0) end
+        end
     end
-    o.hl.Enabled = cham
-
-    o.box.Visible = cfg.box
-    o.out.Visible = cfg.box
-    if cfg.box then
-        o.box.Position = vpos(x, y)
-        o.box.Size = UDim2.fromOffset(w, h)
-        o.stroke.Thickness = th
-        o.stroke.Color = col
-        o.out.Position = o.box.Position
-        o.out.Size = o.box.Size
-        o.outStroke.Thickness = th + 2
+    -- hp
+    local p = math.clamp(hp / mhp, 0, 1)
+    o.hp = o.hp + (p - o.hp) * 0.3
+    o.hpBack.Visible = cfg.health
+    if cfg.health then
+        o.hpFill.Size = UDim2.fromScale(1, o.hp)
+        o.hpFill.BackgroundColor3 = C(255, 60, 60):Lerp(C(80, 255, 120), o.hp)
     end
 
-    o.name.Visible = cfg.names
+    -- имя над головой
+    o.top.Enabled = cfg.names
     if cfg.names then
-        o.name.Position = vpos(round(cx - 100), y - 16)
-        setText(o.name, e.bot and ("[БОТ] " .. e.name) or e.name)
-        o.name.TextColor3 = col
+        sp(o.top, "Adornee", e.hrp)
+        sp(o.top, "MaxDistance", cfg.espDist)
+        o.top.StudsOffsetWorldSpace = Vector3.new(0, yTop + 0.1, 0)
+        setText(o.nameL, e.bot and ("[БОТ] " .. e.name) or e.name)
+        o.nameL.TextColor3 = col
     end
 
+    -- инфо под ногами
     local infoOn = cfg.dist or cfg.tool or cfg.hpText
-    o.info.Visible = infoOn
+    o.bot.Enabled = infoOn
     if infoOn then
         if cfg.tool and now - o.toolT > 0.5 then
             o.toolT = now
             local tl = e.char:FindFirstChildOfClass("Tool")
             o.tool = tl and tl.Name or ""
         end
-        local s = cfg.dist and ("[" .. math.floor(dist) .. " м]") or ""
+        local s = cfg.dist and ("[" .. math.floor(e.dist) .. " м]") or ""
         if cfg.hpText then s = s .. (s ~= "" and " " or "") .. math.floor(hp) .. " HP" end
         if cfg.tool and o.tool ~= "" then s = s .. (s ~= "" and " " or "") .. o.tool end
-        o.info.Position = vpos(round(cx - 100), y + h + 2)
-        setText(o.info, s)
+        sp(o.bot, "Adornee", e.hrp)
+        sp(o.bot, "MaxDistance", cfg.espDist)
+        o.bot.StudsOffsetWorldSpace = Vector3.new(0, yBot - 0.1, 0)
+        setText(o.infoL, s)
     end
 
-    local p = math.clamp(hp / mhp, 0, 1)
-    o.hp = o.hp + (p - o.hp) * 0.3
-    o.hpBack.Visible = cfg.health
-    if cfg.health then
-        o.hpBack.Position = vpos(x - 5 - th, y)
-        o.hpBack.Size = UDim2.fromOffset(th + 2, h)
-        o.hpFill.Size = UDim2.fromScale(1, o.hp)
-        o.hpFill.BackgroundColor3 = C(255, 60, 60):Lerp(C(70, 255, 110), o.hp)
-    end
-
-    o.tracer.Visible = cfg.tracers
-    if cfg.tracers then
-        o.tracer.BackgroundColor3 = col
-        local from = cfg.tracerFrom == "Центр" and Vector2.new(vp.X / 2, vp.Y / 2) or Vector2.new(vp.X / 2, vp.Y)
-        setLine(o.tracer, from, Vector2.new(cx, y + h), th)
-    end
-
+    -- точка на голове
     local head = e.head
-    o.dot.Visible = cfg.headDot and head ~= nil
+    o.dotG.Enabled = cfg.headDot and head ~= nil
     if cfg.headDot and head then
-        local hp2 = cam:WorldToViewportPoint(head.Position)
-        local d = math.max(3, 2 * round(h * 0.035))
-        o.dot.Size = UDim2.fromOffset(d, d)
-        o.dot.Position = vpos(round(hp2.X), round(hp2.Y))
+        sp(o.dotG, "Adornee", head)
+        sp(o.dotG, "MaxDistance", cfg.espDist)
         o.dot.BackgroundColor3 = col
+    end
+
+    -- чамсы (ближайшие 31)
+    local cham = cfg.chams and e.rank <= 31
+    if cham then
+        sp(o.hl, "Adornee", e.char)
+        o.hl.FillColor = col
+        o.hl.OutlineColor = WHITE
+    end
+    o.hl.Enabled = cham
+
+    -- линии (2D)
+    if cfg.tracers then
+        local sp3, vis = cam:WorldToViewportPoint(e.hrp.Position + Vector3.new(0, o.yb, 0))
+        if sp3.Z > 0 then
+            o.tracer.Visible = true
+            o.tracer.BackgroundColor3 = col
+            local from = cfg.tracerFrom == "Центр" and Vector2.new(vp.X / 2, vp.Y / 2) or Vector2.new(vp.X / 2, vp.Y)
+            setLine(o.tracer, from, Vector2.new(sp3.X, sp3.Y), th)
+        else
+            o.tracer.Visible = false
+        end
+    else
+        o.tracer.Visible = false
     end
 end
 
@@ -1246,16 +1313,16 @@ end
 local RAD = 60
 local radar = new("Frame", {
     Size = UDim2.fromOffset(RAD * 2, RAD * 2), Position = UDim2.fromOffset(84, 64), BackgroundColor3 = BG,
-    BackgroundTransparency = 0.3, BorderSizePixel = 0, Visible = false, Active = true,
+    BackgroundTransparency = 0.25, BorderSizePixel = 0, Visible = false, Active = true, ZIndex = 8,
 }, gui)
 corner(radar, RAD)
-local radarStroke = new("UIStroke", { Thickness = 1, Transparency = 0.3 }, radar)
+local radarStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.2 }, radar)
 bind(radarStroke, "Color")
 local radarMe = new("Frame", {
-    Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3,
+    Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 9,
 }, radar)
-corner(radarMe, 3)
+corner(radarMe, 4)
 makeDrag(radar, radar)
 local radarDots = {}
 local function updateRadar(cam, lockKey)
@@ -1276,7 +1343,7 @@ local function updateRadar(cam, lockKey)
             local d = radarDots[used]
             if not d then
                 d = new("Frame", {
-                    Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, ZIndex = 3,
+                    Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, ZIndex = 9,
                 }, radar)
                 corner(d, 3)
                 radarDots[used] = d
@@ -1289,7 +1356,7 @@ local function updateRadar(cam, lockKey)
     for i = used + 1, #radarDots do radarDots[i].Visible = false end
 end
 
--- ============ аимбот ============
+-- ============ аимбот (работает по реальным игрокам, ESP не нужен) ============
 local silentTarget, silentPos, silentEnt, stickyKey = nil, nil, nil, nil
 local trigHeld, hooked = true, false
 local pingC, pingT = 0, 0
@@ -1349,7 +1416,6 @@ local function pickPart(e, cam, center)
     end
     return e.hrp
 end
--- ИСПРАВЛЕНО: упреждение только по горизонтали, с жёстким лимитом (раньше задирало аим вверх на дистанции)
 local function aimPos(e, part, now)
     local pos = part.Position
     if cfg.headRand and part == e.head then
@@ -1378,14 +1444,14 @@ local function getTarget(cam, center, now)
         local e = entList[i]
         local hp = hpOf(e)
         if e.hrp.Parent and hp > 0 and not (cfg.aimTeam and e.team) and not (cfg.skipFF and e.ff) then
-            local dist = (e.hrp.Position - camPos).Magnitude
+            local dist = e.dist
             if dist <= cfg.aimDist then
                 local part = pickPart(e, cam, center)
                 if part then
                     local pos = aimPos(e, part, now)
-                    local sp, on = cam:WorldToViewportPoint(pos)
+                    local sp2, on = cam:WorldToViewportPoint(pos)
                     if on then
-                        local d2 = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                        local d2 = (Vector2.new(sp2.X, sp2.Y) - center).Magnitude
                         local isSticky = cfg.sticky and stickyKey == e.key
                         if d2 <= (isSticky and cfg.fov * 1.35 or cfg.fov) then
                             local val = d2
@@ -1415,12 +1481,12 @@ local function camAim(cam, pos, dt, now)
     cam.CFrame = cf:Lerp(CFrame.lookAt(cf.Position, pos), alpha)
 end
 local function mouseAim(cam, pos, center)
-    local sp = cam:WorldToViewportPoint(pos)
+    local sp2 = cam:WorldToViewportPoint(pos)
     local k = math.clamp(1 / cfg.smooth, 0.05, 1)
-    mousemoverel((sp.X - center.X) * k, (sp.Y - center.Y) * k)
+    mousemoverel((sp2.X - center.X) * k, (sp2.Y - center.Y) * k)
 end
 
-local lastFb, espWasOn = 0, false
+local lastSort, espWasOn = 0, false
 local function frameStep(dt)
     local cam = workspace.CurrentCamera
     if not cam then return end
@@ -1435,9 +1501,12 @@ local function frameStep(dt)
     local th = myTool and (myTool:FindFirstChild("Handle") or myTool:FindFirstChildWhichIsA("BasePart"))
     toolPosC = th and th.Position or myPosC
 
-    if now - lastScan > 0.25 then
-        lastScan = now
-        scanEntities(camPos)
+    -- цели обновляются каждый кадр прямо из Players
+    refreshEnts(camPos, now)
+    if now - lastSort > 0.25 then
+        lastSort = now
+        table.sort(entList, byDist)
+        for i = 1, entN do entList[i].rank = i end
     end
     if cfg.fovOn then cam.FieldOfView = cfg.fovVal end
 
@@ -1476,10 +1545,10 @@ local function frameStep(dt)
 
     local drawn = false
     if silentTarget and cfg.showLock then
-        local sp = cam:WorldToViewportPoint(silentPos)
-        if sp.Z > 0 then
+        local sp2 = cam:WorldToViewportPoint(silentPos)
+        if sp2.Z > 0 then
             drawn = true
-            local ax, ay = round(sp.X), round(sp.Y)
+            local ax, ay = round(sp2.X), round(sp2.Y)
             lockRing.Visible, lockLine.Visible = true, true
             lockRing.Position = vpos(ax, ay)
             setLine(lockLine, Vector2.new(c.X, c.Y), Vector2.new(ax, ay), 1)
@@ -1487,14 +1556,10 @@ local function frameStep(dt)
     end
     if not drawn then lockRing.Visible, lockLine.Visible = false, false end
 
-    chamBudget = 31
     local lockKey = silentEnt and silentEnt.key or nil
     if cfg.esp then
         espWasOn = true
-        for i = 1, entN do safe("esp", drawEsp, entList[i], cam, camPos, vp, lockKey, now) end
-        for key in pairs(espObjs) do
-            if not ents[key] then destroyEsp(key) end
-        end
+        for i = 1, entN do safe("esp", drawEsp, entList[i], cam, vp, lockKey, now) end
     elseif espWasOn then
         espWasOn = false
         for _, o in pairs(espObjs) do hideEsp(o) end
@@ -1505,7 +1570,7 @@ RunService:BindToRenderStep(RS_NAME, Enum.RenderPriority.Last.Value, function(dt
     safe("кадр", frameStep, dt)
 end)
 
--- ============ тихий аим + анти-кик (хуки; если экзекьютор не умеет — камера) ============
+-- ============ тихий аим + анти-кик ============
 local wrap = newcclosure or function(f) return f end
 local mouse = lp:GetMouse()
 local function nearShooter(origin)
@@ -1559,8 +1624,8 @@ pcall(function()
                 elseif m == "GetMouseLocation" and self == UIS then
                     local cam = workspace.CurrentCamera
                     if cam then
-                        local sp = cam:WorldToViewportPoint(silentPos)
-                        return Vector2.new(sp.X, sp.Y)
+                        local sp2 = cam:WorldToViewportPoint(silentPos)
+                        return Vector2.new(sp2.X, sp2.Y)
                     end
                 elseif (m == "FireServer" or m == "InvokeServer") and cfg.remoteSpoof and typeof(self) == "Instance" then
                     local a = table.pack(...)
@@ -1597,10 +1662,10 @@ pcall(function()
     end))
     hooked = true
 end)
-if not hooked then notify("no hookmetamethod: camera aim") end
+if not hooked then notify("нет hookmetamethod: аим через камеру") end
 
 -- ============ движение и прочее ============
-local ncParts = {}
+local ncParts, lastFb = {}, 0
 connect(RunService.Heartbeat, function(dt)
     safe("движение", function()
         local char = lp.Character
@@ -1708,52 +1773,39 @@ connect(lp.Idled, function()
     end
 end)
 
--- ============ анимации хакерского интерфейса ============
+-- ============ анимации интерфейса ============
 local fpsAcc, fpsN = 0, 0
-local nextGlitch, glitchEnd, rainRR = 2.5, 0, 1
-local rtext = env.__leoRText
-env.__leoRText = nil
 connect(RunService.RenderStepped, function(rdt)
     local dt = math.min(rdt, 1 / 30)
     fpsAcc = fpsAcc + rdt
     fpsN = fpsN + 1
     if fpsAcc >= 0.5 then
-        fpsLabel.Text = math.floor(fpsN / fpsAcc + 0.5) .. " fps"
-        tgtLabel.Text = "цели:" .. entN
+        local fps = math.floor(fpsN / fpsAcc + 0.5)
+        fpsLabel.Text = fps .. " fps"
+        fpsLabel.TextColor3 = fps >= 50 and C(110, 255, 160) or (fps >= 30 and C(255, 220, 90) or C(255, 90, 100))
+        pingLabel.Text = math.floor(getPing(os.clock()) * 1000) .. " ms"
+        tgtLabel.Text = "цели " .. entN
         fpsAcc, fpsN = 0, 0
     end
     local t = os.clock()
     fabStroke.Thickness = 2 + math.sin(t * 3) * 0.9
     if not shell.Visible then return end
 
-    strokeGrad.Rotation = (t * 80) % 360
-    hlineGrad.Offset = Vector2.new(((t * 0.6) % 2) - 1, 0)
-    scan.Position = UDim2.fromOffset(0, ((t * 90) % (H + 80)) - 40)
-    subLabel.Text = "root@leo:~$ v11" .. ((math.floor(t * 2) % 2 == 0) and "_" or " ")
-
-    if rainLayer.Visible then
-        for _, c in ipairs(rainCols) do
-            c.y = c.y + c.v * dt
-            if c.y > H then
-                c.y = -250
-                c.v = math.random(45, 130)
+    strokeGrad.Rotation = (t * 70) % 360
+    hlineGrad.Offset = Vector2.new(((t * 0.5) % 2) - 1, 0)
+    titleGrad.Offset = Vector2.new(math.sin(t * 1.2) * 0.4, 0)
+    orb1.Position = UDim2.fromOffset(-90 + math.sin(t * 0.5) * 30, -120 + math.cos(t * 0.4) * 20)
+    orb2.Position = UDim2.fromOffset(W - 200 + math.cos(t * 0.45) * 30, H - 160 + math.sin(t * 0.55) * 20)
+    if fxLayer.Visible then
+        for _, p in ipairs(parts) do
+            p.y = p.y - p.v * dt
+            if p.y < -6 then
+                p.y = H + 6
+                p.x = math.random(0, W)
             end
-            c.l.Position = UDim2.new(c.l.Position.X.Scale, c.l.Position.X.Offset, 0, round(c.y))
+            p.f.Position = UDim2.fromOffset(round(p.x + math.sin(t + p.v) * 6), round(p.y))
         end
-        rainRR = rainRR % #rainCols + 1
-        if rtext then rainCols[rainRR].l.Text = rtext(20) end
     end
-
-    if t > nextGlitch then
-        nextGlitch = t + math.random(25, 60) / 10
-        glitchEnd = t + 0.14
-        sfx(SND.snap, 0.12, 2.4)
-    end
-    local g = t < glitchEnd
-    titleR.TextTransparency = g and 0.2 or 1
-    titleC.TextTransparency = g and 0.2 or 1
-    titleR.Position = UDim2.fromOffset(14 + (g and math.random(-5, -1) or 0), 3 + (g and math.random(-2, 2) or 0))
-    titleC.Position = UDim2.fromOffset(14 + (g and math.random(1, 5) or 0), 3 + (g and math.random(-2, 2) or 0))
 end)
 
 -- ============ выгрузка ============
@@ -1775,58 +1827,58 @@ env.LeoHubUnload = function()
     end)
     pcall(function() if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = 70 end end)
     for key in pairs(espObjs) do pcall(destroyEsp, key) end
+    pcall(function() espFolder:Destroy() end)
     pcall(function() gui:Destroy() end)
     env.LeoHubUnload = nil
 end
 
--- ============ загрузочная последовательность (терминал) ============
+-- ============ загрузочный экран ============
 task.spawn(function()
     uiScale.Scale = 0.01
     tw(uiScale, 0.4, { Scale = baseScale * (cfg.uiScale / 100) }, Enum.EasingStyle.Back)
     local boot = new("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(2, 4, 5), BorderSizePixel = 0, ZIndex = 100,
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = C(8, 10, 15), BorderSizePixel = 0, ZIndex = 100,
     }, shell)
     local bl = new("TextLabel", {
-        Size = UDim2.new(1, -24, 1, -20), Position = UDim2.fromOffset(12, 10), BackgroundTransparency = 1, Text = "",
-        Font = MONO, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-        ZIndex = 101,
+        Size = UDim2.new(1, 0, 0, 50), Position = UDim2.new(0, 0, 0.5, -50), BackgroundTransparency = 1,
+        Text = "LEO HUB", Font = LOGO, TextSize = 40, TextColor3 = WHITE, ZIndex = 101,
     }, boot)
-    bind(bl, "TextColor3")
-    local lines = {
-        "> LEO//HUB v11 :: boot sequence",
-        "[ OK ] core.ui ............ mounted",
-        "[ OK ] render.esp ......... calibrated",
-        "[ OK ] solver.aim ......... armed",
-        "[ OK ] hook.namecall ...... " .. (hooked and "attached" or "unavailable"),
-        "[ OK ] targets ............ players + bots",
-        "> access granted_",
-    }
-    local acc = ""
-    for _, ln in ipairs(lines) do
-        for i = 1, #ln, 2 do
-            if not alive then return end
-            bl.Text = acc .. string.sub(ln, 1, i)
-            if i % 6 == 1 then sfx(SND.click, 0.05, 2.2) end
-            task.wait(0.01)
-        end
-        acc = acc .. ln .. "\n"
-        bl.Text = acc
-        task.wait(0.07)
-    end
-    task.wait(0.2)
-    for _ = 1, 3 do
+    local blg = new("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, accent), ColorSequenceKeypoint.new(1, WHITE),
+        }),
+    }, bl)
+    local sub = new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 18), Position = UDim2.new(0, 0, 0.5, 4), BackgroundTransparency = 1,
+        Text = "загрузка модулей...", Font = FONT, TextSize = 13, TextColor3 = MUTED, ZIndex = 101,
+    }, boot)
+    local barBg = new("Frame", {
+        Size = UDim2.fromOffset(220, 5), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.5, 34),
+        BackgroundColor3 = PANEL2, BorderSizePixel = 0, ZIndex = 101,
+    }, boot)
+    corner(barBg, 3)
+    local barFill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 102 }, barBg)
+    corner(barFill, 3)
+    bindGrad(new("UIGradient", {}, barFill))
+    local steps = { "ядро интерфейса", "esp / billboard", "аим-солвер", hooked and "хуки подключены" or "хуки недоступны", "готово" }
+    for i, s in ipairs(steps) do
         if not alive then return end
-        boot.BackgroundTransparency = 0.5
-        task.wait(0.04)
-        boot.BackgroundTransparency = 0
-        task.wait(0.04)
+        sub.Text = s
+        sfx(SND.click, 0.06, 1.6 + i * 0.1)
+        tw(barFill, 0.16, { Size = UDim2.fromScale(i / #steps, 1) })
+        blg.Offset = Vector2.new((i / #steps) - 0.5, 0)
+        task.wait(0.17)
     end
+    task.wait(0.15)
     sfx(SND.snap, 0.3, 1.5)
-    tw(boot, 0.45, { BackgroundTransparency = 1 })
-    tw(bl, 0.45, { TextTransparency = 1 })
-    task.wait(0.5)
+    tw(boot, 0.4, { BackgroundTransparency = 1 })
+    tw(bl, 0.4, { TextTransparency = 1 })
+    tw(sub, 0.4, { TextTransparency = 1 })
+    tw(barBg, 0.4, { BackgroundTransparency = 1 })
+    tw(barFill, 0.4, { BackgroundTransparency = 1 })
+    task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v11 online")
+    notify("Leo Hub v12 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
