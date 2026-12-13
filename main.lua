@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v13 (hacker UI, fixed aim/fov coords)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14 (fix: "Out of local registers" -> script finally compiles)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -251,6 +251,8 @@ local function safe(tag, fn, ...)
 end
 
 -- ============ окно ============
+-- v14: UI хранит декор, чтобы не упереться в лимит 200 локальных переменных на функцию
+local UI = {}
 local W, H = 580, 350
 local shell = new("Frame", {
     Size = UDim2.fromOffset(W, H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
@@ -258,14 +260,6 @@ local shell = new("Frame", {
 }, gui)
 corner(shell, 4)
 new("UIGradient", { Rotation = 90, Color = ColorSequence.new(C(6, 11, 9), C(2, 4, 3)) }, shell)
-local shellStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, shell)
-bind(shellStroke, "Color")
-local strokeGrad = new("UIGradient", {
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, C(50, 60, 55)),
-        ColorSequenceKeypoint.new(1, WHITE),
-    }),
-}, shellStroke)
 local uiScale = new("UIScale", {}, shell)
 local baseScale = 1
 local function calcScale()
@@ -280,7 +274,31 @@ if workspace.CurrentCamera then
     connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), calcScale)
 end
 
--- ===== фон: сетка, матричный дождь, орбы, частицы, скан-линия, CRT =====
+-- открытие/закрытие
+local isOpen = true
+local function setOpen(v)
+    isOpen = v
+    sfx(SND.snap, 0.25, v and 1.6 or 0.8)
+    if v then
+        shell.Visible = true
+        uiScale.Scale = 0.01
+        tw(uiScale, 0.3, { Scale = baseScale * (cfg.uiScale / 100) }, Enum.EasingStyle.Back)
+    else
+        tw(uiScale, 0.18, { Scale = 0.01 })
+        task.delay(0.2, function() if not isOpen then shell.Visible = false end end)
+    end
+end
+
+do -- ===== декор: рамка, фон, дождь, частицы, CRT, шапка, кнопка-плавашка =====
+local shellStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, shell)
+bind(shellStroke, "Color")
+UI.strokeGrad = new("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.5, C(50, 60, 55)),
+        ColorSequenceKeypoint.new(1, WHITE),
+    }),
+}, shellStroke)
+
 local bgLayer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 0 }, shell)
 
 local orb1 = new("Frame", {
@@ -296,7 +314,7 @@ local orb2 = new("Frame", {
 corner(orb2, 140)
 renderers[#renderers + 1] = function() orb2.BackgroundColor3 = accent2 end
 
--- сетка: вертикальные статичные + горизонтальные, ползущие вниз
+-- сетка
 local gridLayer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0 }, bgLayer)
 for x = 0, W, 36 do
     local l = new("Frame", {
@@ -354,7 +372,7 @@ for i = 1, 18 do
     parts[i] = { f = p, x = math.random(0, W), y = math.random(0, H), v = math.random(8, 30) }
 end
 
--- скан-линия (широкая мягкая полоса)
+-- скан-линия
 local scanFx = new("Frame", {
     Size = UDim2.new(1, 0, 0, 46), Position = UDim2.fromOffset(0, -50), BorderSizePixel = 0, ZIndex = 44,
 }, shell)
@@ -366,7 +384,7 @@ new("UIGradient", {
     }),
 }, scanFx)
 
--- CRT-линии поверх всего (не перехватывают ввод)
+-- CRT-линии
 local crt = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 45 }, shell)
 for y = 0, H, 4 do
     new("Frame", {
@@ -467,21 +485,6 @@ local hlineGrad = new("UIGradient", {
         NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.1), NumberSequenceKeypoint.new(1, 1),
     }),
 }, hline)
-
--- ============ открытие/закрытие ============
-local isOpen = true
-local function setOpen(v)
-    isOpen = v
-    sfx(SND.snap, 0.25, v and 1.6 or 0.8)
-    if v then
-        shell.Visible = true
-        uiScale.Scale = 0.01
-        tw(uiScale, 0.3, { Scale = baseScale * (cfg.uiScale / 100) }, Enum.EasingStyle.Back)
-    else
-        tw(uiScale, 0.18, { Scale = 0.01 })
-        task.delay(0.2, function() if not isOpen then shell.Visible = false end end)
-    end
-end
 connect(minBtn.Activated, function() setOpen(false) end)
 
 local fab = new("TextButton", {
@@ -494,6 +497,13 @@ local fabStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyS
 bind(fabStroke, "Color")
 bind(fab, "TextColor3")
 makeDrag(fab, fab, function() setOpen(not isOpen) end)
+
+-- экспорт того, что нужно анимациям и настройкам
+UI.orb1, UI.orb2, UI.hLines, UI.rainLayer, UI.rain, UI.fxLayer = orb1, orb2, hLines, rainLayer, rain, fxLayer
+UI.parts, UI.scanFx, UI.crt, UI.brackets, UI.RLEN, UI.rch = parts, scanFx, crt, brackets, RLEN, rch
+UI.titleR, UI.titleC, UI.titleGrad, UI.subLabel = titleR, titleC, titleGrad, subLabel
+UI.tgtLabel, UI.pingLabel, UI.fpsLabel, UI.hlineGrad, UI.fabStroke = tgtLabel, pingLabel, fpsLabel, hlineGrad, fabStroke
+end
 
 -- ============ вкладки ============
 local sidebar = new("Frame", {
@@ -975,6 +985,8 @@ local function hitboxStep()
     end
 end
 
+local scanRecoil, restoreRecoil
+do -- отдача: всё внутри блока, наружу только scan/restore
 local recoilBackup = {}
 local function scanTool(tool)
     for _, d in ipairs(tool:GetDescendants()) do
@@ -995,7 +1007,7 @@ local function scanTool(tool)
         end
     end
 end
-local function scanRecoil()
+scanRecoil = function()
     if lp.Character then
         for _, t in ipairs(lp.Character:GetChildren()) do if t:IsA("Tool") then pcall(scanTool, t) end end
     end
@@ -1004,7 +1016,7 @@ local function scanRecoil()
         for _, t in ipairs(bp:GetChildren()) do if t:IsA("Tool") then pcall(scanTool, t) end end
     end
 end
-local function restoreRecoil()
+restoreRecoil = function()
     for _, f in ipairs(recoilBackup) do pcall(f) end
     recoilBackup = {}
 end
@@ -1017,6 +1029,7 @@ local function hookChar(char)
 end
 if lp.Character then hookChar(lp.Character) end
 connect(lp.CharacterAdded, hookChar)
+end
 
 local function fpsBoost()
     task.spawn(function()
@@ -1131,9 +1144,9 @@ addSlider(setPage, "Размер меню", "uiScale", 50, 140, 5, "%", function
     if isOpen then uiScale.Scale = baseScale * (cfg.uiScale / 100) end
 end)
 addToggle(setPage, "Звуки интерфейса", "sound")
-addToggle(setPage, "Матричный дождь", "rain", function(on) rainLayer.Visible = on end)
-addToggle(setPage, "Скан-линия и CRT", "scanFx", function(on) scanFx.Visible = on crt.Visible = on end)
-addToggle(setPage, "Частицы на фоне", "particles", function(on) fxLayer.Visible = on end)
+addToggle(setPage, "Матричный дождь", "rain", function(on) UI.rainLayer.Visible = on end)
+addToggle(setPage, "Скан-линия и CRT", "scanFx", function(on) UI.scanFx.Visible = on UI.crt.Visible = on end)
+addToggle(setPage, "Частицы на фоне", "particles", function(on) UI.fxLayer.Visible = on end)
 addSection(setPage, "SYSTEM")
 addToggle(setPage, "Анти-АФК", "antiAfk")
 addToggle(setPage, "Анти-кик (клиентский)", "antiKick")
@@ -1177,8 +1190,6 @@ connect(UIS.InputBegan, function(i, gpe)
 end)
 
 -- ============ 2D-слой (линии, FOV-круг, маркер цели) ============
--- origin слоя = левый верхний угол экрана (IgnoreGuiInset=true) = origin viewport-координат камеры,
--- поэтому по умолчанию сдвиг ровно 0 (старый «Авто» вычитал AbsolutePosition и уводил всё вниз на высоту топбара)
 local espLayer = new("Frame", { Size = UDim2.fromScale(1, 1), Position = UDim2.new(), BackgroundTransparency = 1, ZIndex = 1 }, gui)
 local eo = { x = 0, y = 0 }
 local guiInsetC = Vector2.zero
@@ -1462,13 +1473,17 @@ local function updateRadar(cam, lockKey)
     for i = used + 1, #radarDots do radarDots[i].Visible = false end
 end
 
--- ============ аимбот (по реальным игрокам, ESP не нужен) ============
+-- ============ аимбот ============
+-- наружу из блока нужны только: silent*-переменные для хуков, trigHeld, hooked, getPing
 local silentTarget, silentPos, silentEnt, stickyKey = nil, nil, nil, nil
 local silentScrC = Vector2.zero
 local trigHeld, hooked = true, false
-local aimCF = nil -- собственное состояние поворота камеры: игра больше не «откатывает» наш лерп
+local getPing
+
+do
+local aimCF = nil -- собственное состояние поворота камеры
 local pingC, pingT = 0, 0
-local function getPing(now)
+getPing = function(now)
     if now - pingT > 1 then
         pingT = now
         local ok, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
@@ -1476,7 +1491,6 @@ local function getPing(now)
     end
     return pingC
 end
--- центр прицела в viewport-координатах (те же, что отдаёт WorldToViewportPoint)
 local function aimCenter(cam)
     if cfg.aimCenter == "Мышь" and not isTouch and UIS.MouseBehavior == Enum.MouseBehavior.Default then
         return UIS:GetMouseLocation()
@@ -1690,8 +1704,10 @@ end
 RunService:BindToRenderStep(RS_NAME, Enum.RenderPriority.Last.Value, function(dt)
     safe("кадр", frameStep, dt)
 end)
+end
 
 -- ============ тихий аим + анти-кик ============
+do
 local wrap = newcclosure or function(f) return f end
 local mouse = lp:GetMouse()
 local function nearShooter(origin)
@@ -1779,7 +1795,7 @@ pcall(function()
     end))
     hooked = true
 end)
--- Mouse.Hit / Target / X / Y / UnitRay: многие пушки берут точку выстрела отсюда (из-за этого аим «уходил ниже»)
+-- Mouse.Hit / Target / X / Y / UnitRay
 pcall(function()
     if not (hookmetamethod and checkcaller) then return end
     oldIdx = hookmetamethod(game, "__index", wrap(function(self, k)
@@ -1795,6 +1811,7 @@ pcall(function()
     end))
 end)
 if not hooked then notify("нет hookmetamethod: аим через камеру") end
+end
 
 -- ============ движение и прочее ============
 local ncParts, lastFb = {}, 0
@@ -1906,7 +1923,8 @@ connect(lp.Idled, function()
 end)
 
 -- ============ анимации интерфейса ============
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v13 :: leo // root" }
+do
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -1917,25 +1935,25 @@ connect(RunService.RenderStepped, function(rdt)
     fpsN = fpsN + 1
     if fpsAcc >= 0.5 then
         local fps = math.floor(fpsN / fpsAcc + 0.5)
-        fpsLabel.Text = fps .. " fps"
-        fpsLabel.TextColor3 = fps >= 50 and C(110, 255, 160) or (fps >= 30 and C(255, 220, 90) or C(255, 90, 100))
-        pingLabel.Text = math.floor(getPing(os.clock()) * 1000) .. " ms"
-        tgtLabel.Text = "tgt " .. entN
+        UI.fpsLabel.Text = fps .. " fps"
+        UI.fpsLabel.TextColor3 = fps >= 50 and C(110, 255, 160) or (fps >= 30 and C(255, 220, 90) or C(255, 90, 100))
+        UI.pingLabel.Text = math.floor(getPing(os.clock()) * 1000) .. " ms"
+        UI.tgtLabel.Text = "tgt " .. entN
         fpsAcc, fpsN = 0, 0
     end
     local t = os.clock()
-    fabStroke.Thickness = 2 + math.sin(t * 3) * 0.9
+    UI.fabStroke.Thickness = 2 + math.sin(t * 3) * 0.9
     if not shell.Visible then return end
 
-    strokeGrad.Rotation = (t * 70) % 360
-    hlineGrad.Offset = Vector2.new(((t * 0.5) % 2) - 1, 0)
-    titleGrad.Offset = Vector2.new(math.sin(t * 1.2) * 0.4, 0)
-    orb1.Position = UDim2.fromOffset(-90 + math.sin(t * 0.5) * 30, -120 + math.cos(t * 0.4) * 20)
-    orb2.Position = UDim2.fromOffset(W - 200 + math.cos(t * 0.45) * 30, H - 160 + math.sin(t * 0.55) * 20)
+    UI.strokeGrad.Rotation = (t * 70) % 360
+    UI.hlineGrad.Offset = Vector2.new(((t * 0.5) % 2) - 1, 0)
+    UI.titleGrad.Offset = Vector2.new(math.sin(t * 1.2) * 0.4, 0)
+    UI.orb1.Position = UDim2.fromOffset(-90 + math.sin(t * 0.5) * 30, -120 + math.cos(t * 0.4) * 20)
+    UI.orb2.Position = UDim2.fromOffset(W - 200 + math.cos(t * 0.45) * 30, H - 160 + math.sin(t * 0.55) * 20)
 
     -- уголки пульсируют
     local bt = 0.05 + (math.sin(t * 4) * 0.5 + 0.5) * 0.45
-    for _, b in ipairs(brackets) do b.BackgroundTransparency = bt end
+    for _, b in ipairs(UI.brackets) do b.BackgroundTransparency = bt end
 
     -- глитч заголовка
     if t > glT then
@@ -1944,11 +1962,11 @@ connect(RunService.RenderStepped, function(rdt)
     end
     if t < glEnd then
         local o = math.random(-3, 3)
-        titleR.Position = UDim2.fromOffset(60 + o, 6)
-        titleC.Position = UDim2.fromOffset(60 - o, 6 + math.random(-1, 1))
-        titleR.TextTransparency, titleC.TextTransparency = 0.25, 0.25
+        UI.titleR.Position = UDim2.fromOffset(60 + o, 6)
+        UI.titleC.Position = UDim2.fromOffset(60 - o, 6 + math.random(-1, 1))
+        UI.titleR.TextTransparency, UI.titleC.TextTransparency = 0.25, 0.25
     else
-        titleR.TextTransparency, titleC.TextTransparency = 1, 1
+        UI.titleR.TextTransparency, UI.titleC.TextTransparency = 1, 1
     end
 
     -- печатающийся терминал
@@ -1960,22 +1978,23 @@ connect(RunService.RenderStepped, function(rdt)
         n = 0
         msg = SUBM[subI]
     end
-    subLabel.Text = "root@leo:~# " .. string.sub(msg, 1, math.min(n, #msg)) .. ((math.floor(t * 2.5) % 2 == 0) and "_" or " ")
+    UI.subLabel.Text = "root@leo:~# " .. string.sub(msg, 1, math.min(n, #msg)) .. ((math.floor(t * 2.5) % 2 == 0) and "_" or " ")
 
     -- сетка ползёт вниз
-    for _, h in ipairs(hLines) do
+    for _, h in ipairs(UI.hLines) do
         h.y = (h.y + 12 * dt) % H
         h.f.Position = UDim2.fromOffset(0, round(h.y))
     end
 
     -- скан-линия
     if cfg.scanFx then
-        scanFx.Position = UDim2.fromOffset(0, ((t * 95) % (H + 110)) - 56)
+        UI.scanFx.Position = UDim2.fromOffset(0, ((t * 95) % (H + 110)) - 56)
     end
 
     -- матричный дождь
     if cfg.rain then
-        for _, c in ipairs(rain) do
+        local RLEN = UI.RLEN
+        for _, c in ipairs(UI.rain) do
             c.y = c.y + c.v * dt
             if c.y > H then
                 c.y = -RLEN * 12 - math.random(0, 140)
@@ -1986,16 +2005,16 @@ connect(RunService.RenderStepped, function(rdt)
         rainAcc = rainAcc + rdt
         if rainAcc > 0.09 then
             rainAcc = 0
-            for _, c in ipairs(rain) do
+            for _, c in ipairs(UI.rain) do
                 table.remove(c.cs)
-                table.insert(c.cs, 1, rch())
+                table.insert(c.cs, 1, UI.rch())
                 c.l.Text = table.concat(c.cs, "\n")
             end
         end
     end
 
-    if fxLayer.Visible then
-        for _, p in ipairs(parts) do
+    if UI.fxLayer.Visible then
+        for _, p in ipairs(UI.parts) do
             p.y = p.y - p.v * dt
             if p.y < -6 then
                 p.y = H + 6
@@ -2005,6 +2024,7 @@ connect(RunService.RenderStepped, function(rdt)
         end
     end
 end)
+end
 
 -- ============ выгрузка ============
 env.LeoHubUnload = function()
@@ -2078,7 +2098,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v13 запущен")
+    notify("Leo Hub v14 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
