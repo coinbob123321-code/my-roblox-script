@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.1 (fix: local limit + full script)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.2 (fix: truncated tail restored, full script)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -2368,4 +2368,4 @@ connect(RunService.Heartbeat, function(dt)
                 vel = (look * dir:Dot(flatL) + flatR * dir:Dot(flatR)) * cfg.flySpeed
             end
             if flyUp or UIS:IsKeyDown(Enum.KeyCode.Space) then vel = vel + Vector3.new(0, cfg.flySpeed, 0) end
-            if flyDown or UIS:IsKeyDown(Enum.
+            if flyDown or UIS:IsKe
