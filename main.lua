@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17 (graphics tab, spin, rainbow FOV, part-accurate aim, bullet fix)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.1 (fix: local limit + full script)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -623,286 +623,6 @@ UI.titleR, UI.titleC, UI.titleGrad, UI.subLabel = titleR, titleC, titleGrad, sub
 UI.tgtLabel, UI.pingLabel, UI.fpsLabel, UI.hlineGrad, UI.fabStroke = tgtLabel, pingLabel, fpsLabel, hlineGrad, fabStroke
 end
 
--- ============ вкладки ============
-local TP = 34
-local sidebar = new("Frame", {
-    Size = UDim2.fromOffset(110, H - 70), Position = UDim2.fromOffset(10, 64), BackgroundTransparency = 1, ZIndex = 2,
-}, shell)
-local content = new("Frame", {
-    Size = UDim2.fromOffset(W - 142, H - 70), Position = UDim2.fromOffset(128, 62),
-    BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2,
-}, shell)
-UI.sidebar, UI.content = sidebar, content
-local tabInd = new("Frame", { Size = UDim2.fromOffset(3, 20), Position = UDim2.fromOffset(0, 5), BorderSizePixel = 0, ZIndex = 6 }, sidebar)
-bind(tabInd, "BackgroundColor3")
-local tabs, tabCount, curTab = {}, 0, nil
-
-local function popRows(page)
-    local list = {}
-    for _, ch in ipairs(page:GetChildren()) do
-        local s = ch:FindFirstChild("pop")
-        if s and s:IsA("UIScale") then list[#list + 1] = { s, ch.LayoutOrder } end
-    end
-    table.sort(list, function(a, b) return a[2] < b[2] end)
-    for i, it in ipairs(list) do
-        local s = it[1]
-        s.Scale = 0.55
-        task.delay(math.min(i, 14) * 0.022, function()
-            if s.Parent then tw(s, 0.28, { Scale = 1 }, Enum.EasingStyle.Back) end
-        end)
-    end
-end
-
-local function selectTab(name, silent)
-    curTab = name
-    for n, t in pairs(tabs) do
-        local on = n == name
-        t.page.Visible = on
-        tw(t.btn, 0.15, { BackgroundTransparency = on and 0.3 or 1 })
-        t.btn.TextColor3 = on and TEXT or MUTED
-        t.btn.Text = (on and "> " or "  ") .. n
-        if on then
-            tw(tabInd, 0.22, { Position = UDim2.fromOffset(0, (t.idx - 1) * TP + 5) }, Enum.EasingStyle.Quint)
-            t.page.CanvasPosition = Vector2.zero
-            if not silent then
-                t.page.Position = UDim2.fromOffset(16, 0)
-                tw(t.page, 0.28, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
-                popRows(t.page)
-            end
-        end
-    end
-    if not silent then sfx(SND.click, 0.3, 1.3) end
-end
-local function addTab(name)
-    tabCount = tabCount + 1
-    local page = new("ScrollingFrame", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
-        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false,
-        ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 2,
-    }, content)
-    bind(page, "ScrollBarImageColor3")
-    new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, page)
-    new("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10) }, page)
-    local b = new("TextButton", {
-        Size = UDim2.new(1, -8, 0, 30), Position = UDim2.fromOffset(8, (tabCount - 1) * TP),
-        BackgroundColor3 = PANEL2, BackgroundTransparency = 1, Text = "  " .. name, TextColor3 = MUTED,
-        Font = FONT, TextSize = 12, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 4,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, sidebar)
-    new("UIPadding", { PaddingLeft = UDim.new(0, 8) }, b)
-    corner(b, 3)
-    tabs[name] = { btn = b, page = page, idx = tabCount }
-    connect(b.Activated, function() selectTab(name) end)
-    return page
-end
-
--- ============ элементы ============
-local orderN = 0
-local function nxt() orderN = orderN + 1 return orderN end
-local function addPop(o) new("UIScale", { Name = "pop" }, o) end
-
-local function addSection(page, text)
-    local l = new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Text = "// " .. text, Font = FONTB,
-        TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = nxt(), ZIndex = 2,
-    }, page)
-    new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 4) }, l)
-    bind(l, "TextColor3")
-    addPop(l)
-end
-local function rowFrame(page, h)
-    local r = new("Frame", {
-        Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = PANEL, BackgroundTransparency = 0.2,
-        BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2,
-    }, page)
-    corner(r, 3)
-    local st = new("UIStroke", { Thickness = 1, Color = PANEL2, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, r)
-    addPop(r)
-    return r, st
-end
-local function flash(st)
-    st.Color = accent
-    tw(st, 0.4, { Color = PANEL2 })
-end
-local function rowLabel(r, text, w, h)
-    return new("TextLabel", {
-        Size = UDim2.new(1, -(w or 70), 0, h or 30), Position = UDim2.fromOffset(12, 0),
-        BackgroundTransparency = 1, Text = text, TextColor3 = DIM, Font = FONT,
-        TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3,
-    }, r)
-end
-local function hitBtn(r)
-    return new("TextButton", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 6, AutoButtonColor = false,
-    }, r)
-end
-
-local function addToggle(page, text, key, cb)
-    local r, st = rowFrame(page, 30)
-    local strip = new("Frame", {
-        Size = UDim2.fromOffset(3, 16), Position = UDim2.new(0, 0, 0.5, -8), BorderSizePixel = 0,
-        BackgroundTransparency = 1, ZIndex = 4,
-    }, r)
-    bind(strip, "BackgroundColor3")
-    local lab = rowLabel(r, text, 60)
-    local pill = new("Frame", {
-        Size = UDim2.fromOffset(34, 16), Position = UDim2.new(1, -44, 0.5, -8), BackgroundColor3 = OFF,
-        BorderSizePixel = 0, ZIndex = 3,
-    }, r)
-    corner(pill, 3)
-    local pst = new("UIStroke", { Thickness = 1, Color = MUTED, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, pill)
-    local knob = new("Frame", {
-        Size = UDim2.fromOffset(10, 10), Position = UDim2.new(0, 3, 0.5, -5), BackgroundColor3 = DIM,
-        BorderSizePixel = 0, ZIndex = 4,
-    }, pill)
-    corner(knob, 2)
-    local function render()
-        local on = cfg[key]
-        tw(pill, 0.18, { BackgroundColor3 = on and accent2 or OFF })
-        tw(pst, 0.18, { Color = on and accent or MUTED })
-        tw(knob, 0.18, {
-            Position = on and UDim2.new(1, -13, 0.5, -5) or UDim2.new(0, 3, 0.5, -5),
-            BackgroundColor3 = on and accent or DIM,
-        }, Enum.EasingStyle.Back)
-        tw(strip, 0.18, { BackgroundTransparency = on and 0 or 1 })
-        lab.TextColor3 = on and TEXT or DIM
-    end
-    renderers[#renderers + 1] = render
-    local hit = hitBtn(r)
-    connect(hit.Activated, function()
-        cfg[key] = not cfg[key]
-        render()
-        flash(st)
-        sfx(SND.sw, 0.4, cfg[key] and 1.25 or 0.85)
-        if cb then pcall(cb, cfg[key]) end
-        notify(text .. ": " .. (cfg[key] and "ON" or "OFF"))
-    end)
-    render()
-end
-
-local function addSlider(page, text, key, min, max, step, suffix, cb)
-    step = step or 1
-    local r = rowFrame(page, 40)
-    rowLabel(r, text, 90, 20)
-    local chipF = new("Frame", {
-        Size = UDim2.fromOffset(62, 16), Position = UDim2.new(1, -72, 0, 3), BackgroundColor3 = PANEL2,
-        BorderSizePixel = 0, ZIndex = 3,
-    }, r)
-    corner(chipF, 3)
-    local val = new("TextLabel", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONTB, TextSize = 10, ZIndex = 4,
-    }, chipF)
-    bind(val, "TextColor3")
-    local hit = new("Frame", {
-        Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 20), BackgroundTransparency = 1, Active = true, ZIndex = 3,
-    }, r)
-    local bar = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 4), Position = UDim2.new(0, 0, 0.5, -2), BackgroundColor3 = OFF, BorderSizePixel = 0, ZIndex = 3,
-    }, hit)
-    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 4 }, bar)
-    bindGrad(new("UIGradient", {}, fill))
-    local thumb = new("Frame", {
-        Size = UDim2.fromOffset(8, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
-        BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 5,
-    }, bar)
-    local ts = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, thumb)
-    bind(ts, "Color")
-    local function refresh()
-        local p = (cfg[key] - min) / (max - min)
-        fill.Size = UDim2.fromScale(p, 1)
-        thumb.Position = UDim2.fromScale(p, 0.5)
-        val.Text = tostring(cfg[key]) .. (suffix or "")
-    end
-    local dragging, curInput, lastV = false, nil, nil
-    local function setX(x)
-        local rel = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
-        local v = min + (max - min) * rel
-        cfg[key] = math.clamp(math.floor(v / step + 0.5) * step, min, max)
-        if cfg[key] ~= lastV then
-            lastV = cfg[key]
-            sfx(SND.click, 0.08, 1.8 + rel)
-            if cb then pcall(cb, cfg[key]) end
-        end
-        refresh()
-    end
-    connect(hit.InputBegan, function(i)
-        if isPointer(i) then
-            dragging, curInput = true, i
-            page.ScrollingEnabled = false
-            tw(thumb, 0.1, { Size = UDim2.fromOffset(10, 16) })
-            setX(i.Position.X)
-        end
-    end)
-    connect(UIS.InputChanged, function(i)
-        if dragging and isMove(i) and (i == curInput or i.UserInputType == Enum.UserInputType.MouseMovement) then
-            setX(i.Position.X)
-        end
-    end)
-    connect(UIS.InputEnded, function(i)
-        if dragging and isPointer(i) then
-            dragging = false
-            page.ScrollingEnabled = true
-            tw(thumb, 0.1, { Size = UDim2.fromOffset(8, 12) })
-        end
-    end)
-    renderers[#renderers + 1] = refresh
-    refresh()
-end
-
-local function addCycle(page, text, key, options, cb)
-    local r, st = rowFrame(page, 30)
-    rowLabel(r, text, 130)
-    local chipF = new("Frame", {
-        Size = UDim2.fromOffset(112, 20), Position = UDim2.new(1, -122, 0.5, -10), BackgroundColor3 = PANEL2,
-        BorderSizePixel = 0, ZIndex = 3,
-    }, r)
-    corner(chipF, 3)
-    local chipT = new("TextLabel", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "< " .. cfg[key] .. " >",
-        Font = FONT, TextSize = 10, ZIndex = 4,
-    }, chipF)
-    bind(chipT, "TextColor3")
-    renderers[#renderers + 1] = function() chipT.Text = "< " .. cfg[key] .. " >" end
-    local hit = hitBtn(r)
-    connect(hit.Activated, function()
-        local idx = table.find(options, cfg[key]) or 0
-        cfg[key] = options[idx % #options + 1]
-        chipT.Text = "< " .. cfg[key] .. " >"
-        flash(st)
-        sfx(SND.click, 0.3, 1.1)
-        if cb then pcall(cb, cfg[key]) end
-    end)
-end
-
-local function addButton(page, text, cb, danger)
-    local b = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 28), Text = "[ " .. text .. " ]", Font = FONTB, TextSize = 12,
-        AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = danger and C(200, 30, 50) or WHITE,
-        TextColor3 = danger and WHITE or BG, LayoutOrder = nxt(), ZIndex = 3,
-    }, page)
-    corner(b, 3)
-    addPop(b)
-    if danger then
-        new("UIGradient", { Rotation = 0, Color = ColorSequence.new(C(230, 40, 65), C(130, 20, 50)) }, b)
-    else
-        bindGrad(new("UIGradient", { Rotation = 0 }, b))
-    end
-    connect(b.Activated, function()
-        b.BackgroundTransparency = 0.5
-        tw(b, 0.3, { BackgroundTransparency = 0 })
-        sfx(SND.sw, 0.4, 1)
-        pcall(cb)
-    end)
-end
-local function addInfo(page, text, h)
-    local l = new("TextLabel", {
-        Size = UDim2.new(1, 0, 0, h or 36), BackgroundTransparency = 1, TextWrapped = true, LayoutOrder = nxt(),
-        Text = text, TextColor3 = MUTED, Font = FONT, TextSize = 10,
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 2,
-    }, page)
-    addPop(l)
-end
-
 -- ============ сущности (игроки + боты всегда) ============
 local function sameTeam(plr)
     if plr.Team ~= nil and lp.Team ~= nil then return plr.Team == lp.Team end
@@ -1328,8 +1048,288 @@ end
 end
 local function refreshAll() for _, f in ipairs(renderers) do pcall(f) end end
 
--- ============ страницы ============
+-- ============ вкладки + элементы + страницы (всё в do-блоке, чтобы не упереться в лимит локальных) ============
 do
+local TP = 34
+local sidebar = new("Frame", {
+    Size = UDim2.fromOffset(110, H - 70), Position = UDim2.fromOffset(10, 64), BackgroundTransparency = 1, ZIndex = 2,
+}, shell)
+local content = new("Frame", {
+    Size = UDim2.fromOffset(W - 142, H - 70), Position = UDim2.fromOffset(128, 62),
+    BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2,
+}, shell)
+UI.sidebar, UI.content = sidebar, content
+local tabInd = new("Frame", { Size = UDim2.fromOffset(3, 20), Position = UDim2.fromOffset(0, 5), BorderSizePixel = 0, ZIndex = 6 }, sidebar)
+bind(tabInd, "BackgroundColor3")
+local tabs, tabCount, curTab = {}, 0, nil
+
+local function popRows(page)
+    local list = {}
+    for _, ch in ipairs(page:GetChildren()) do
+        local s = ch:FindFirstChild("pop")
+        if s and s:IsA("UIScale") then list[#list + 1] = { s, ch.LayoutOrder } end
+    end
+    table.sort(list, function(a, b) return a[2] < b[2] end)
+    for i, it in ipairs(list) do
+        local s = it[1]
+        s.Scale = 0.55
+        task.delay(math.min(i, 14) * 0.022, function()
+            if s.Parent then tw(s, 0.28, { Scale = 1 }, Enum.EasingStyle.Back) end
+        end)
+    end
+end
+
+local function selectTab(name, silent)
+    curTab = name
+    for n, t in pairs(tabs) do
+        local on = n == name
+        t.page.Visible = on
+        tw(t.btn, 0.15, { BackgroundTransparency = on and 0.3 or 1 })
+        t.btn.TextColor3 = on and TEXT or MUTED
+        t.btn.Text = (on and "> " or "  ") .. n
+        if on then
+            tw(tabInd, 0.22, { Position = UDim2.fromOffset(0, (t.idx - 1) * TP + 5) }, Enum.EasingStyle.Quint)
+            t.page.CanvasPosition = Vector2.zero
+            if not silent then
+                t.page.Position = UDim2.fromOffset(16, 0)
+                tw(t.page, 0.28, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
+                popRows(t.page)
+            end
+        end
+    end
+    if not silent then sfx(SND.click, 0.3, 1.3) end
+end
+local function addTab(name)
+    tabCount = tabCount + 1
+    local page = new("ScrollingFrame", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false,
+        ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 2,
+    }, content)
+    bind(page, "ScrollBarImageColor3")
+    new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, page)
+    new("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 10) }, page)
+    local b = new("TextButton", {
+        Size = UDim2.new(1, -8, 0, 30), Position = UDim2.fromOffset(8, (tabCount - 1) * TP),
+        BackgroundColor3 = PANEL2, BackgroundTransparency = 1, Text = "  " .. name, TextColor3 = MUTED,
+        Font = FONT, TextSize = 12, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 4,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, sidebar)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 8) }, b)
+    corner(b, 3)
+    tabs[name] = { btn = b, page = page, idx = tabCount }
+    connect(b.Activated, function() selectTab(name) end)
+    return page
+end
+
+-- ===== элементы =====
+local orderN = 0
+local function nxt() orderN = orderN + 1 return orderN end
+local function addPop(o) new("UIScale", { Name = "pop" }, o) end
+
+local function addSection(page, text)
+    local l = new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Text = "// " .. text, Font = FONTB,
+        TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = nxt(), ZIndex = 2,
+    }, page)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 4) }, l)
+    bind(l, "TextColor3")
+    addPop(l)
+end
+local function rowFrame(page, h)
+    local r = new("Frame", {
+        Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = PANEL, BackgroundTransparency = 0.2,
+        BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2,
+    }, page)
+    corner(r, 3)
+    local st = new("UIStroke", { Thickness = 1, Color = PANEL2, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, r)
+    addPop(r)
+    return r, st
+end
+local function flash(st)
+    st.Color = accent
+    tw(st, 0.4, { Color = PANEL2 })
+end
+local function rowLabel(r, text, w, h)
+    return new("TextLabel", {
+        Size = UDim2.new(1, -(w or 70), 0, h or 30), Position = UDim2.fromOffset(12, 0),
+        BackgroundTransparency = 1, Text = text, TextColor3 = DIM, Font = FONT,
+        TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3,
+    }, r)
+end
+local function hitBtn(r)
+    return new("TextButton", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 6, AutoButtonColor = false,
+    }, r)
+end
+
+local function addToggle(page, text, key, cb)
+    local r, st = rowFrame(page, 30)
+    local strip = new("Frame", {
+        Size = UDim2.fromOffset(3, 16), Position = UDim2.new(0, 0, 0.5, -8), BorderSizePixel = 0,
+        BackgroundTransparency = 1, ZIndex = 4,
+    }, r)
+    bind(strip, "BackgroundColor3")
+    local lab = rowLabel(r, text, 60)
+    local pill = new("Frame", {
+        Size = UDim2.fromOffset(34, 16), Position = UDim2.new(1, -44, 0.5, -8), BackgroundColor3 = OFF,
+        BorderSizePixel = 0, ZIndex = 3,
+    }, r)
+    corner(pill, 3)
+    local pst = new("UIStroke", { Thickness = 1, Color = MUTED, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, pill)
+    local knob = new("Frame", {
+        Size = UDim2.fromOffset(10, 10), Position = UDim2.new(0, 3, 0.5, -5), BackgroundColor3 = DIM,
+        BorderSizePixel = 0, ZIndex = 4,
+    }, pill)
+    corner(knob, 2)
+    local function render()
+        local on = cfg[key]
+        tw(pill, 0.18, { BackgroundColor3 = on and accent2 or OFF })
+        tw(pst, 0.18, { Color = on and accent or MUTED })
+        tw(knob, 0.18, {
+            Position = on and UDim2.new(1, -13, 0.5, -5) or UDim2.new(0, 3, 0.5, -5),
+            BackgroundColor3 = on and accent or DIM,
+        }, Enum.EasingStyle.Back)
+        tw(strip, 0.18, { BackgroundTransparency = on and 0 or 1 })
+        lab.TextColor3 = on and TEXT or DIM
+    end
+    renderers[#renderers + 1] = render
+    local hit = hitBtn(r)
+    connect(hit.Activated, function()
+        cfg[key] = not cfg[key]
+        render()
+        flash(st)
+        sfx(SND.sw, 0.4, cfg[key] and 1.25 or 0.85)
+        if cb then pcall(cb, cfg[key]) end
+        notify(text .. ": " .. (cfg[key] and "ON" or "OFF"))
+    end)
+    render()
+end
+
+local function addSlider(page, text, key, min, max, step, suffix, cb)
+    step = step or 1
+    local r = rowFrame(page, 40)
+    rowLabel(r, text, 90, 20)
+    local chipF = new("Frame", {
+        Size = UDim2.fromOffset(62, 16), Position = UDim2.new(1, -72, 0, 3), BackgroundColor3 = PANEL2,
+        BorderSizePixel = 0, ZIndex = 3,
+    }, r)
+    corner(chipF, 3)
+    local val = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONTB, TextSize = 10, ZIndex = 4,
+    }, chipF)
+    bind(val, "TextColor3")
+    local hit = new("Frame", {
+        Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 20), BackgroundTransparency = 1, Active = true, ZIndex = 3,
+    }, r)
+    local bar = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 4), Position = UDim2.new(0, 0, 0.5, -2), BackgroundColor3 = OFF, BorderSizePixel = 0, ZIndex = 3,
+    }, hit)
+    local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 4 }, bar)
+    bindGrad(new("UIGradient", {}, fill))
+    local thumb = new("Frame", {
+        Size = UDim2.fromOffset(8, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5),
+        BackgroundColor3 = BG, BorderSizePixel = 0, ZIndex = 5,
+    }, bar)
+    local ts = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, thumb)
+    bind(ts, "Color")
+    local function refresh()
+        local p = (cfg[key] - min) / (max - min)
+        fill.Size = UDim2.fromScale(p, 1)
+        thumb.Position = UDim2.fromScale(p, 0.5)
+        val.Text = tostring(cfg[key]) .. (suffix or "")
+    end
+    local dragging, curInput, lastV = false, nil, nil
+    local function setX(x)
+        local rel = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+        local v = min + (max - min) * rel
+        cfg[key] = math.clamp(math.floor(v / step + 0.5) * step, min, max)
+        if cfg[key] ~= lastV then
+            lastV = cfg[key]
+            sfx(SND.click, 0.08, 1.8 + rel)
+            if cb then pcall(cb, cfg[key]) end
+        end
+        refresh()
+    end
+    connect(hit.InputBegan, function(i)
+        if isPointer(i) then
+            dragging, curInput = true, i
+            page.ScrollingEnabled = false
+            tw(thumb, 0.1, { Size = UDim2.fromOffset(10, 16) })
+            setX(i.Position.X)
+        end
+    end)
+    connect(UIS.InputChanged, function(i)
+        if dragging and isMove(i) and (i == curInput or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            setX(i.Position.X)
+        end
+    end)
+    connect(UIS.InputEnded, function(i)
+        if dragging and isPointer(i) then
+            dragging = false
+            page.ScrollingEnabled = true
+            tw(thumb, 0.1, { Size = UDim2.fromOffset(8, 12) })
+        end
+    end)
+    renderers[#renderers + 1] = refresh
+    refresh()
+end
+
+local function addCycle(page, text, key, options, cb)
+    local r, st = rowFrame(page, 30)
+    rowLabel(r, text, 130)
+    local chipF = new("Frame", {
+        Size = UDim2.fromOffset(112, 20), Position = UDim2.new(1, -122, 0.5, -10), BackgroundColor3 = PANEL2,
+        BorderSizePixel = 0, ZIndex = 3,
+    }, r)
+    corner(chipF, 3)
+    local chipT = new("TextLabel", {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "< " .. cfg[key] .. " >",
+        Font = FONT, TextSize = 10, ZIndex = 4,
+    }, chipF)
+    bind(chipT, "TextColor3")
+    renderers[#renderers + 1] = function() chipT.Text = "< " .. cfg[key] .. " >" end
+    local hit = hitBtn(r)
+    connect(hit.Activated, function()
+        local idx = table.find(options, cfg[key]) or 0
+        cfg[key] = options[idx % #options + 1]
+        chipT.Text = "< " .. cfg[key] .. " >"
+        flash(st)
+        sfx(SND.click, 0.3, 1.1)
+        if cb then pcall(cb, cfg[key]) end
+    end)
+end
+
+local function addButton(page, text, cb, danger)
+    local b = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 28), Text = "[ " .. text .. " ]", Font = FONTB, TextSize = 12,
+        AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = danger and C(200, 30, 50) or WHITE,
+        TextColor3 = danger and WHITE or BG, LayoutOrder = nxt(), ZIndex = 3,
+    }, page)
+    corner(b, 3)
+    addPop(b)
+    if danger then
+        new("UIGradient", { Rotation = 0, Color = ColorSequence.new(C(230, 40, 65), C(130, 20, 50)) }, b)
+    else
+        bindGrad(new("UIGradient", { Rotation = 0 }, b))
+    end
+    connect(b.Activated, function()
+        b.BackgroundTransparency = 0.5
+        tw(b, 0.3, { BackgroundTransparency = 0 })
+        sfx(SND.sw, 0.4, 1)
+        pcall(cb)
+    end)
+end
+local function addInfo(page, text, h)
+    local l = new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, h or 36), BackgroundTransparency = 1, TextWrapped = true, LayoutOrder = nxt(),
+        Text = text, TextColor3 = MUTED, Font = FONT, TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 2,
+    }, page)
+    addPop(l)
+end
+
+-- ===== страницы =====
 local aimPage = addTab("Прицел")
 local espPage = addTab("Визуал")
 local plrPage = addTab("Игрок")
@@ -1569,6 +1569,7 @@ local lockBB = new("BillboardGui", {
     Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(14, 14), LightInfluence = 0,
     ResetOnSpawn = false, Enabled = false, Active = false,
 }, espFolder)
+do
 local lockRing = new("Frame", {
     Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
 }, lockBB)
@@ -1578,6 +1579,7 @@ new("Frame", {
     Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
     BackgroundColor3 = C(255, 60, 70), BorderSizePixel = 0,
 }, lockBB)
+end
 
 -- ============ BILLBOARD ESP ============
 local function makeEsp(e)
@@ -1768,6 +1770,8 @@ local function drawEsp(e, cam, vp, lockKey, now)
 end
 
 -- ============ радар ============
+local updateRadar
+do
 local RAD = 60
 local radar = new("Frame", {
     Size = UDim2.fromOffset(RAD * 2, RAD * 2), Position = UDim2.fromOffset(84, 64), BackgroundColor3 = BG,
@@ -1783,7 +1787,7 @@ local radarMe = new("Frame", {
 corner(radarMe, 4)
 makeDrag(radar, radar)
 local radarDots = {}
-local function updateRadar(cam, lockKey)
+updateRadar = function(cam, lockKey)
     radar.Visible = cfg.radar
     if not cfg.radar then return end
     local camCF = cam.CFrame
@@ -1812,6 +1816,7 @@ local function updateRadar(cam, lockKey)
         end
     end
     for i = used + 1, #radarDots do radarDots[i].Visible = false end
+end
 end
 
 -- ============ аимбот ============
@@ -1868,7 +1873,7 @@ local function visible(e, cam, part, now)
     e.vT, e.vis = now, res
     return res
 end
--- v17: «Торс» = реальный торс (UpperTorso/Torso), «Голова» = голова. Никакой подмены на HRP
+-- «Торс» = реальный торс (UpperTorso/Torso), «Голова» = голова. Никакой подмены на HRP
 local function torsoOf(e)
     local c = e.char
     local t = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso")
@@ -1948,7 +1953,7 @@ local function getTarget(cam, center, now)
     end
     return bestE, bestPart, bestPos
 end
--- v17: во время стрельбы доворот мгновенный, чтобы пуля шла ровно в цель (на телефоне всегда)
+-- во время стрельбы доворот мгновенный, чтобы пуля шла ровно в цель (на телефоне всегда)
 local function firing()
     if not cfg.fireSnap then return false end
     if isTouch then return true end
@@ -2146,7 +2151,7 @@ local function silentOn()
     if m ~= "Тихий" and m ~= "Камера+Тихий" then return false end
     return roll()
 end
--- v17: перенаправление пуль (Raycast/FindPartOnRay) работает и в режимах «Камера»/«Мышь», если включено «Пули в цель»
+-- перенаправление пуль (Raycast/FindPartOnRay) работает и в режимах «Камера»/«Мышь», если включено «Пули в цель»
 local function rayOn()
     if not baseOn() then return false end
     local m = cfg.aimMethod
@@ -2297,7 +2302,7 @@ if not hooked then notify("нет hookmetamethod: аим через камеру
 end
 
 -- ============ движение и прочее ============
-local ncParts, lastFb = {}, 0
+local lastFb = 0
 connect(RunService.Heartbeat, function(dt)
     safe("движение", function()
         local char = lp.Character
@@ -2363,4 +2368,4 @@ connect(RunService.Heartbeat, function(dt)
                 vel = (look * dir:Dot(flatL) + flatR * dir:Dot(flatR)) * cfg.flySpeed
             end
             if flyUp or UIS:IsKeyDown(Enum.KeyCode.Space) then vel = vel + Vector3.new(0, cfg.flySpeed, 0) end
-            if flyDown or UIS:IsKeyDown(Enum.KeyCode.LeftControl
+            if flyDown or UIS:IsKeyDown(Enum.
