@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.4 (fix: красный маркер строго на голове, без прыжков голова/торс)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v14.5 (fix: красный маркер цели = BillboardGui на Head, строго на голове)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -1120,7 +1120,7 @@ addSection(espPage, "2D LAYER")
 addCycle(espPage, "Коррекция координат", "espCoord", OPT.coord)
 addSlider(espPage, "Сдвиг по X", "espOffX", -150, 150, 1, "px")
 addSlider(espPage, "Сдвиг по Y", "espOffY", -150, 150, 1, "px")
-addInfo(espPage, "«Авто» = без сдвига (верно почти везде). Круг FOV всегда по центру экрана и от этих настроек не зависит. Если уехали линии/маркер — попробуй +Inset или -Inset, либо подвинь ползунками.", 70)
+addInfo(espPage, "«Авто» = без сдвига (верно почти везде). Круг FOV всегда по центру экрана и от этих настроек не зависит. Маркер цели рисуется движком на голове и от сдвигов тоже не зависит. Если уехали линии — попробуй +Inset или -Inset, либо подвинь ползунками.", 70)
 addSection(espPage, "RADAR / WORLD")
 addToggle(espPage, "Мини-радар", "radar")
 addSlider(espPage, "Дальность радара", "radarRange", 50, 800, 10, "м")
@@ -1204,7 +1204,7 @@ connect(UIS.InputBegan, function(i, gpe)
     if i.KeyCode == Enum.KeyCode.RightShift or i.KeyCode == Enum.KeyCode.L then setOpen(not isOpen) end
 end)
 
--- ============ 2D-слой (линии, FOV-круг, маркер цели) ============
+-- ============ 2D-слой (линии, FOV-круг) ============
 local espLayer = new("Frame", { Size = UDim2.fromScale(1, 1), Position = UDim2.new(), BackgroundTransparency = 1, ZIndex = 1 }, gui)
 local eo = { x = 0, y = 0 }
 local guiInsetC = Vector2.zero
@@ -1223,19 +1223,11 @@ local function calcOffset(now)
     local lpos = espLayer.AbsolutePosition
     eo.x, eo.y = bx + cfg.espOffX - lpos.X, by + cfg.espOffY - lpos.Y
 end
-local function vpos(x, y) return UDim2.fromOffset(x + eo.x, y + eo.y) end
 local function setText(l, s) if l.Text ~= s then l.Text = s end end
 local function sp(o, k, v) if o[k] ~= v then o[k] = v end end
 local function setLine(f, a, b, th)
     local off = Vector2.new(eo.x, eo.y)
     a, b = a + off, b + off
-    local d = b - a
-    f.Size = UDim2.fromOffset(math.max(d.Magnitude, 1), th or 1)
-    f.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
-    f.Rotation = math.deg(math.atan2(d.Y, d.X))
-end
--- линия в локальных координатах espLayer (без eo): нужна, чтобы начинаться ровно из центра круга FOV
-local function setLineL(f, a, b, th)
     local d = b - a
     f.Size = UDim2.fromOffset(math.max(d.Magnitude, 1), th or 1)
     f.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
@@ -1256,16 +1248,22 @@ local fovDot = new("Frame", {
     BorderSizePixel = 0, BackgroundTransparency = 0.3, Visible = false,
 }, espLayer)
 bind(fovDot, "BackgroundColor3")
--- маркер цели: 20px -> 10px, обводка 2 -> 1, настоящий круг
+
+-- маркер цели: BillboardGui с Adornee = Head. 2D-проекцию делает сам движок в том же кадре,
+-- что и персонажа, поэтому маркер сидит ровно на голове: без смещений, инсетов и лага на быстрых целях
+local lockBB = new("BillboardGui", {
+    Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(14, 14), LightInfluence = 0,
+    ResetOnSpawn = false, Enabled = false, Active = false,
+}, espFolder)
 local lockRing = new("Frame", {
-    Size = UDim2.fromOffset(10, 10), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Visible = false,
-}, espLayer)
+    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+}, lockBB)
 corner(lockRing, 999)
-new("UIStroke", { Thickness = 1, Color = C(255, 60, 70) }, lockRing)
-local lockLine = new("Frame", {
-    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C(255, 60, 70),
-    BackgroundTransparency = 0.85, BorderSizePixel = 0, Visible = false,
-}, espLayer)
+new("UIStroke", { Thickness = 1.5, Color = C(255, 60, 70) }, lockRing)
+new("Frame", {
+    Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = C(255, 60, 70), BorderSizePixel = 0,
+}, lockBB)
 
 -- ============ BILLBOARD ESP ============
 local function makeEsp(e)
@@ -1724,27 +1722,20 @@ local function frameStep(dt)
     if not aimedCam then aimCF = nil end
     fovStroke.Transparency = silentTarget and 0.1 or 0.5
 
-    -- маркер цели ВСЕГДА на голове: без упреждения, дрожи, поправки по высоте и смены части тела
-    local drawn = false
-    if silentTarget and cfg.showLock and silentEnt then
-        local mk = silentEnt.head
-        local mpos
-        if mk and mk.Parent then
-            mpos = mk.Position
+    -- маркер цели: Adornee = Head, движок рисует ровно на голове
+    -- (без упреждения, дрожи, поправки по высоте и смены части тела)
+    local lockOn = silentTarget ~= nil and cfg.showLock and silentEnt ~= nil
+    if lockOn then
+        local hd = silentEnt.head
+        if hd and hd.Parent then
+            sp(lockBB, "Adornee", hd)
+            sp(lockBB, "StudsOffsetWorldSpace", Vector3.zero)
         else
-            mpos = silentEnt.hrp.Position + Vector3.new(0, 1.5, 0)
-        end
-        local sp2 = cam:WorldToViewportPoint(mpos)
-        if sp2.Z > 0 then
-            drawn = true
-            local ax, ay = round(sp2.X), round(sp2.Y)
-            lockRing.Visible, lockLine.Visible = true, true
-            lockRing.Position = vpos(ax, ay)
-            -- линия идёт ровно из центра круга FOV к маркеру цели
-            setLineL(lockLine, centerL, Vector2.new(ax + eo.x, ay + eo.y), 1)
+            sp(lockBB, "Adornee", silentEnt.hrp)
+            sp(lockBB, "StudsOffsetWorldSpace", Vector3.new(0, math.max(silentEnt.yt - 0.6, 1.5), 0))
         end
     end
-    if not drawn then lockRing.Visible, lockLine.Visible = false, false end
+    sp(lockBB, "Enabled", lockOn)
 
     local lockKey = silentEnt and silentEnt.key or nil
     if cfg.esp then
@@ -1979,7 +1970,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.4 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v14.5 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2100,6 +2091,7 @@ env.LeoHubUnload = function()
     end)
     pcall(function() if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = 70 end end)
     for key in pairs(espObjs) do pcall(destroyEsp, key) end
+    pcall(function() lockBB:Destroy() end)
     pcall(function() espFolder:Destroy() end)
     pcall(function() gui:Destroy() end)
     env.LeoHubUnload = nil
@@ -2153,7 +2145,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v14.4 запущен")
+    notify("Leo Hub v14.5 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
