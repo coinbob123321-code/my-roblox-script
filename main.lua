@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v16 (2D ESP projection, aim rewrite: no aimCF override, dt-based mouse aim, wider sticky)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v15 (shooter patch: no-humanoid ents, soft bullet ray, deep remote spoof, mouse accumulator, LockCenter auto-switch, better team check)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -176,17 +176,7 @@ do
     end
     if not done then gui.Parent = lp:WaitForChild("PlayerGui") end
 end
--- v16: Highlight/маркер живут в CoreGui (если доступен), иначе рядом с gui
-local espFolder
-do
-    local okc, cg = pcall(function() return game:GetService("CoreGui") end)
-    local okf = false
-    if okc and cg then
-        okf = pcall(function() espFolder = new("Folder", { Name = rname(8) }, cg) end)
-        if okf and espFolder.Parent ~= cg then okf = false end
-    end
-    if not okf then espFolder = new("Folder", { Name = rname(8) }, gui.Parent) end
-end
+local espFolder = new("Folder", { Name = rname(8) }, gui.Parent)
 
 local function makeDrag(handle, target, onTap)
     local dragging, curInput, startIn, startPos, moved = false, nil, nil, nil, false
@@ -774,6 +764,7 @@ local function addInfo(page, text, h)
 end
 
 -- ============ сущности (игроки + опционально боты) ============
+-- v15: команда определяется по Team, по TeamColor и по атрибуту "Team" (кастомные системы в шутерах)
 local function sameTeam(plr)
     if plr.Team ~= nil and lp.Team ~= nil then return plr.Team == lp.Team end
     if not plr.Neutral and not lp.Neutral and plr.TeamColor == lp.TeamColor then return true end
@@ -895,6 +886,7 @@ local function refreshEnts(camPos, now)
         local char = plr.Character
         if plr ~= lp and char then
             local hum, hrp, head = getParts(char)
+            -- v15: Humanoid не обязателен (кастомные персонажи в шутерах), HP берётся из атрибутов через hpOf
             if hrp and (not hum or hum.Health > 0) then
                 local e = mkEnt(plr, false, char, hum, hrp, head)
                 e.gen = entGen
@@ -1128,7 +1120,7 @@ addSection(espPage, "2D LAYER")
 addCycle(espPage, "Коррекция координат", "espCoord", OPT.coord)
 addSlider(espPage, "Сдвиг по X", "espOffX", -150, 150, 1, "px")
 addSlider(espPage, "Сдвиг по Y", "espOffY", -150, 150, 1, "px")
-addInfo(espPage, "«Авто» = без сдвига (верно почти везде). Если рамки смещены относительно игроков — попробуй +Inset или -Inset, либо подвинь ползунками.", 56)
+addInfo(espPage, "«Авто» = без сдвига (верно почти везде). Круг FOV всегда по центру экрана и от этих настроек не зависит. Маркер цели рисуется движком на голове и от сдвигов тоже не зависит. Если уехали линии — попробуй +Inset или -Inset, либо подвинь ползунками.", 70)
 addSection(espPage, "RADAR / WORLD")
 addToggle(espPage, "Мини-радар", "radar")
 addSlider(espPage, "Дальность радара", "radarRange", 50, 800, 10, "м")
@@ -1212,7 +1204,7 @@ connect(UIS.InputBegan, function(i, gpe)
     if i.KeyCode == Enum.KeyCode.RightShift or i.KeyCode == Enum.KeyCode.L then setOpen(not isOpen) end
 end)
 
--- ============ 2D-слой (линии, FOV-круг, ESP) ============
+-- ============ 2D-слой (линии, FOV-круг) ============
 local espLayer = new("Frame", { Size = UDim2.fromScale(1, 1), Position = UDim2.new(), BackgroundTransparency = 1, ZIndex = 1 }, gui)
 local eo = { x = 0, y = 0 }
 local guiInsetC = Vector2.zero
@@ -1268,70 +1260,82 @@ new("Frame", {
     BackgroundColor3 = C(255, 60, 70), BorderSizePixel = 0,
 }, lockBB)
 
--- ============ ESP v16: 2D-проекция (без BillboardGui) ============
+-- ============ BILLBOARD ESP ============
 local function makeEsp(e)
     local o = { hp = 1, toolT = 0, tool = "", yt = e.yt, yb = e.yb, ar = e.ar }
-    o.box = new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, espLayer)
-    o.boxStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.box)
-    o.cH, o.cV = {}, {}
+    o.bb = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromScale(2.6, 6), LightInfluence = 0,
+        ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
+    o.full = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, o.bb)
+    o.fullStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.full)
+    o.hBars, o.vBars = {}, {}
     for _, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
         local sx, sy = c[1], c[2]
-        o.cH[#o.cH + 1] = new("Frame", {
-            Size = UDim2.new(0.3, 0, 0, 2), AnchorPoint = Vector2.new(sx, sy), Position = UDim2.fromScale(sx, sy),
-            BorderSizePixel = 0, Visible = false,
-        }, o.box)
-        o.cV[#o.cV + 1] = new("Frame", {
-            Size = UDim2.new(0, 2, 0.2, 0), AnchorPoint = Vector2.new(sx, sy), Position = UDim2.fromScale(sx, sy),
-            BorderSizePixel = 0, Visible = false,
-        }, o.box)
+        local hb = new("Frame", {
+            Size = UDim2.new(0.34, 0, 0, 2), AnchorPoint = Vector2.new(sx, sy), Position = UDim2.fromScale(sx, sy),
+            BorderSizePixel = 0,
+        }, o.bb)
+        local vb = new("Frame", {
+            Size = UDim2.new(0, 2, 0.22, 0), AnchorPoint = Vector2.new(sx, sy), Position = UDim2.fromScale(sx, sy),
+            BorderSizePixel = 0,
+        }, o.bb)
+        new("UIStroke", { Thickness = 1, Color = BLACK, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, hb)
+        new("UIStroke", { Thickness = 1, Color = BLACK, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, vb)
+        o.hBars[#o.hBars + 1] = hb
+        o.vBars[#o.vBars + 1] = vb
     end
     o.hpBack = new("Frame", {
-        Size = UDim2.fromOffset(4, 10), BackgroundColor3 = BLACK, BackgroundTransparency = 0.35,
-        BorderSizePixel = 0, Visible = false,
-    }, espLayer)
+        Size = UDim2.new(0, 4, 1, 0), Position = UDim2.new(0, -8, 0, 0), BackgroundColor3 = BLACK,
+        BackgroundTransparency = 0.35, BorderSizePixel = 0,
+    }, o.bb)
     o.hpFill = new("Frame", {
         Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), BorderSizePixel = 0,
     }, o.hpBack)
+    o.top = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(240, 18), SizeOffset = Vector2.new(0, 0.5),
+        LightInfluence = 0, ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
     o.nameL = new("TextLabel", {
-        Size = UDim2.fromOffset(220, 14), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1,
-        Font = FONT, TextSize = 13, TextStrokeTransparency = 0.2, TextStrokeColor3 = BLACK, Visible = false,
-    }, espLayer)
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, TextSize = 14,
+        TextStrokeTransparency = 0.2, TextStrokeColor3 = BLACK, TextYAlignment = Enum.TextYAlignment.Bottom,
+    }, o.top)
+    o.bot = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(240, 16), SizeOffset = Vector2.new(0, -0.5),
+        LightInfluence = 0, ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
     o.infoL = new("TextLabel", {
-        Size = UDim2.fromOffset(220, 14), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1,
-        Font = FONT, TextSize = 11, TextStrokeTransparency = 0.2, TextStrokeColor3 = BLACK,
-        TextColor3 = C(236, 242, 250), Visible = false,
-    }, espLayer)
-    o.dot = new("Frame", {
-        Size = UDim2.fromOffset(6, 6), AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false,
-    }, espLayer)
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = FONT, TextSize = 12,
+        TextStrokeTransparency = 0.2, TextStrokeColor3 = BLACK, TextColor3 = C(236, 242, 250),
+        TextYAlignment = Enum.TextYAlignment.Top,
+    }, o.bot)
+    o.dotG = new("BillboardGui", {
+        Name = rname(6), AlwaysOnTop = true, Size = UDim2.fromOffset(8, 8), LightInfluence = 0,
+        ResetOnSpawn = false, Enabled = false, Active = false,
+    }, espFolder)
+    o.dot = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0 }, o.dotG)
     new("UIStroke", { Thickness = 1, Color = BLACK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o.dot)
-    o.tracer = new("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundTransparency = 0.45, Visible = false,
-    }, espLayer)
     o.hl = new("Highlight", {
         FillTransparency = 0.65, OutlineTransparency = 0.2, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Enabled = false,
     }, espFolder)
+    o.tracer = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundTransparency = 0.45, Visible = false,
+    }, espLayer)
     espObjs[e.key] = o
     return o
 end
-local function hide2d(o)
-    o.box.Visible = false
-    o.hpBack.Visible = false
-    o.nameL.Visible = false
-    o.infoL.Visible = false
-    o.dot.Visible = false
-    o.tracer.Visible = false
-end
 local function hideEsp(o)
-    hide2d(o)
+    o.bb.Enabled = false
+    o.top.Enabled = false
+    o.bot.Enabled = false
+    o.dotG.Enabled = false
     o.hl.Enabled = false
+    o.tracer.Visible = false
 end
 destroyEsp = function(key)
     local o = espObjs[key]
     if o then
-        for _, k in ipairs({ "box", "hpBack", "nameL", "infoL", "dot", "tracer", "hl" }) do
-            pcall(function() o[k]:Destroy() end)
-        end
+        for _, k in ipairs({ "bb", "top", "bot", "dotG", "hl", "tracer" }) do pcall(function() o[k]:Destroy() end) end
         espObjs[key] = nil
     end
 end
@@ -1352,65 +1356,50 @@ local function drawEsp(e, cam, vp, lockKey, now)
     o.yt = o.yt + (e.yt - o.yt) * 0.25
     o.yb = o.yb + (e.yb - o.yb) * 0.25
     o.ar = o.ar + (e.ar - o.ar) * 0.25
-
+    local yTop, yBot = o.yt + 0.2, o.yb - 0.15
+    local height = math.max(yTop - yBot, 1)
+    local center = (yTop + yBot) * 0.5
     local isLock = lockKey ~= nil and e.key == lockKey
     local col = isLock and C_LOCK or (e.bot and C_BOT or (e.team and C_TEAM or C_ENEMY))
     local th = cfg.lineW
 
-    local cham = cfg.chams and e.rank <= 31
-    if cham then
-        sp(o.hl, "Adornee", e.char)
-        o.hl.FillColor = col
-        o.hl.OutlineColor = WHITE
-    end
-    o.hl.Enabled = cham
-
-    local pos = e.hrp.Position
-    local top = cam:WorldToViewportPoint(pos + Vector3.new(0, o.yt + 0.2, 0))
-    local bot = cam:WorldToViewportPoint(pos + Vector3.new(0, o.yb - 0.15, 0))
-    if top.Z <= 0 or bot.Z <= 0 then hide2d(o) return end
-    local h = bot.Y - top.Y
-    if h < 4 or h > vp.Y * 4 then hide2d(o) return end
-    local w = h * o.ar
-    local cx = (top.X + bot.X) * 0.5 + eo.x
-    local x0, y0 = cx - w * 0.5, top.Y + eo.y
-
+    local bb = o.bb
+    sp(bb, "Adornee", e.hrp)
+    bb.Size = UDim2.fromScale(height * o.ar, height)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, center, 0)
+    sp(bb, "MaxDistance", cfg.espDist)
+    bb.Enabled = cfg.box or cfg.health
+    local full = cfg.box and cfg.boxStyle == "Рамка"
+    o.full.Visible = full
+    o.fullStroke.Color = col
+    o.fullStroke.Thickness = th
     local corners = cfg.box and cfg.boxStyle == "Углы"
-    o.box.Visible = cfg.box
-    if cfg.box then
-        o.box.Position = UDim2.fromOffset(round(x0), round(y0))
-        o.box.Size = UDim2.fromOffset(round(w), round(h))
-        o.boxStroke.Enabled = not corners
-        o.boxStroke.Color = col
-        o.boxStroke.Thickness = th
-        for i = 1, 4 do
-            local hb, vb = o.cH[i], o.cV[i]
-            hb.Visible, vb.Visible = corners, corners
-            hb.BackgroundColor3, vb.BackgroundColor3 = col, col
-            hb.Size = UDim2.new(0.3, 0, 0, th)
-            vb.Size = UDim2.new(0, th, 0.2, 0)
-        end
+    for i = 1, 4 do
+        local hb, vb = o.hBars[i], o.vBars[i]
+        hb.Visible, vb.Visible = corners, corners
+        hb.BackgroundColor3, vb.BackgroundColor3 = col, col
+        if hb.Size.Y.Offset ~= th then hb.Size = UDim2.new(0.34, 0, 0, th) end
+        if vb.Size.X.Offset ~= th then vb.Size = UDim2.new(0, th, 0.22, 0) end
     end
-
     local p = math.clamp(hp / mhp, 0, 1)
     o.hp = o.hp + (p - o.hp) * 0.3
     o.hpBack.Visible = cfg.health
     if cfg.health then
-        o.hpBack.Position = UDim2.fromOffset(round(x0 - 7), round(y0))
-        o.hpBack.Size = UDim2.fromOffset(4, round(h))
         o.hpFill.Size = UDim2.fromScale(1, o.hp)
         o.hpFill.BackgroundColor3 = C(255, 60, 60):Lerp(C(80, 255, 120), o.hp)
     end
 
-    o.nameL.Visible = cfg.names
+    o.top.Enabled = cfg.names
     if cfg.names then
-        o.nameL.Position = UDim2.fromOffset(round(cx), round(y0 - 15))
+        sp(o.top, "Adornee", e.hrp)
+        sp(o.top, "MaxDistance", cfg.espDist)
+        o.top.StudsOffsetWorldSpace = Vector3.new(0, yTop + 0.1, 0)
         setText(o.nameL, e.bot and ("[БОТ] " .. e.name) or e.name)
         o.nameL.TextColor3 = col
     end
 
     local infoOn = cfg.dist or cfg.tool or cfg.hpText
-    o.infoL.Visible = infoOn
+    o.bot.Enabled = infoOn
     if infoOn then
         if cfg.tool and now - o.toolT > 0.5 then
             o.toolT = now
@@ -1420,26 +1409,38 @@ local function drawEsp(e, cam, vp, lockKey, now)
         local s = cfg.dist and ("[" .. math.floor(e.dist) .. " м]") or ""
         if cfg.hpText then s = s .. (s ~= "" and " " or "") .. math.floor(hp) .. " HP" end
         if cfg.tool and o.tool ~= "" then s = s .. (s ~= "" and " " or "") .. o.tool end
-        o.infoL.Position = UDim2.fromOffset(round(cx), round(y0 + h + 2))
+        sp(o.bot, "Adornee", e.hrp)
+        sp(o.bot, "MaxDistance", cfg.espDist)
+        o.bot.StudsOffsetWorldSpace = Vector3.new(0, yBot - 0.1, 0)
         setText(o.infoL, s)
     end
 
-    local showDot = false
-    if cfg.headDot and e.head and e.head.Parent then
-        local hs = cam:WorldToViewportPoint(e.head.Position)
-        if hs.Z > 0 then
-            showDot = true
-            o.dot.Position = UDim2.fromOffset(round(hs.X + eo.x), round(hs.Y + eo.y))
-            o.dot.BackgroundColor3 = col
-        end
+    local head = e.head
+    o.dotG.Enabled = cfg.headDot and head ~= nil
+    if cfg.headDot and head then
+        sp(o.dotG, "Adornee", head)
+        sp(o.dotG, "MaxDistance", cfg.espDist)
+        o.dot.BackgroundColor3 = col
     end
-    o.dot.Visible = showDot
+
+    local cham = cfg.chams and e.rank <= 31
+    if cham then
+        sp(o.hl, "Adornee", e.char)
+        o.hl.FillColor = col
+        o.hl.OutlineColor = WHITE
+    end
+    o.hl.Enabled = cham
 
     if cfg.tracers then
-        o.tracer.Visible = true
-        o.tracer.BackgroundColor3 = col
-        local from = cfg.tracerFrom == "Центр" and Vector2.new(vp.X / 2, vp.Y / 2) or Vector2.new(vp.X / 2, vp.Y)
-        setLine(o.tracer, from, Vector2.new(bot.X, bot.Y), th)
+        local sp3 = cam:WorldToViewportPoint(e.hrp.Position + Vector3.new(0, o.yb, 0))
+        if sp3.Z > 0 then
+            o.tracer.Visible = true
+            o.tracer.BackgroundColor3 = col
+            local from = cfg.tracerFrom == "Центр" and Vector2.new(vp.X / 2, vp.Y / 2) or Vector2.new(vp.X / 2, vp.Y)
+            setLine(o.tracer, from, Vector2.new(sp3.X, sp3.Y), th)
+        else
+            o.tracer.Visible = false
+        end
     else
         o.tracer.Visible = false
     end
@@ -1492,13 +1493,14 @@ local function updateRadar(cam, lockKey)
     for i = used + 1, #radarDots do radarDots[i].Visible = false end
 end
 
--- ============ аимбот v16 ============
+-- ============ аимбот ============
 local silentTarget, silentPos, silentEnt, stickyKey = nil, nil, nil, nil
 local silentScrC = Vector2.zero
 local trigHeld, hooked = true, false
 local getPing
 
 do
+local aimCF = nil
 local pingC, pingT = 0, 0
 getPing = function(now)
     if now - pingT > 1 then
@@ -1585,25 +1587,24 @@ local function aimPos(e, part, now)
     if cfg.aimOffY ~= 0 then pos = pos + Vector3.new(0, cfg.aimOffY * 0.1, 0) end
     return pos
 end
--- v16: sticky держится до 1.35×FOV, цель считается с учётом z>0
 local function getTarget(cam, center, now)
     local bestE, bestPart, bestPos, bestVal = nil, nil, nil, math.huge
     for i = 1, entN do
         local e = entList[i]
-        if e.hrp.Parent and not (cfg.aimTeam and e.team) and not (cfg.skipFF and e.ff) and e.dist <= cfg.aimDist then
-            local hp = hpOf(e)
-            if hp > 0 then
+        local hp = hpOf(e)
+        if e.hrp.Parent and hp > 0 and not (cfg.aimTeam and e.team) and not (cfg.skipFF and e.ff) then
+            local dist = e.dist
+            if dist <= cfg.aimDist then
                 local part = pickPart(e, cam, center)
-                if part and part.Parent then
+                if part then
                     local pos = aimPos(e, part, now)
-                    local s, on = cam:WorldToViewportPoint(pos)
-                    if on and s.Z > 0 then
-                        local d2 = (Vector2.new(s.X, s.Y) - center).Magnitude
+                    local sp2, on = cam:WorldToViewportPoint(pos)
+                    if on then
+                        local d2 = (Vector2.new(sp2.X, sp2.Y) - center).Magnitude
                         local isSticky = cfg.sticky and stickyKey == e.key
-                        local lim = isSticky and cfg.fov * 1.35 or cfg.fov
-                        if d2 <= lim then
+                        if d2 <= cfg.fov then
                             local val = d2
-                            if cfg.aimPriority == "Ближайший" then val = e.dist
+                            if cfg.aimPriority == "Ближайший" then val = dist
                             elseif cfg.aimPriority == "Мало HP" then val = hp end
                             if isSticky then val = val - 1e6 end
                             if val < bestVal and (not cfg.aimWall or visible(e, cam, part, now)) then
@@ -1617,10 +1618,9 @@ local function getTarget(cam, center, now)
     end
     return bestE, bestPart, bestPos
 end
--- v16: база лерпа = текущий cam.CFrame (раньше свой aimCF перебивал вращение игры)
 local function camAim(cam, pos, dt, now)
-    local cf = cam.CFrame
-    local camPos = cf.Position
+    local camPos = cam.CFrame.Position
+    local cur = aimCF and (CFrame.new(camPos) * (aimCF - aimCF.Position)) or cam.CFrame
     if cfg.humanize > 0 then
         local d = (pos - camPos).Magnitude
         local k = cfg.humanize * 0.004 * d
@@ -1628,15 +1628,15 @@ local function camAim(cam, pos, dt, now)
     end
     local alpha = 1
     if cfg.smooth > 1 then alpha = 1 - math.exp(-dt * (40 / cfg.smooth)) end
-    cam.CFrame = cf:Lerp(CFrame.lookAt(camPos, pos), math.clamp(alpha, 0, 1))
+    local nw = cur:Lerp(CFrame.lookAt(camPos, pos), alpha)
+    aimCF = nw
+    cam.CFrame = nw
 end
--- v16: dt-зависимая плавность + накопитель дробной части
+-- v15: накопитель дробной части, иначе медленные подводки (<1px за кадр) теряются при округлении mousemoverel
 local mAccX, mAccY = 0, 0
-local function mouseAim(cam, pos, center, dt)
+local function mouseAim(cam, pos, center)
     local s = cam:WorldToViewportPoint(pos)
-    if s.Z <= 0 then return end
-    local k = 1
-    if cfg.smooth > 1 then k = math.clamp(1 - math.exp(-dt * (40 / cfg.smooth)), 0.02, 1) end
+    local k = math.clamp(1 / cfg.smooth, 0.05, 1)
     mAccX = mAccX + (s.X - center.X) * k
     mAccY = mAccY + (s.Y - center.Y) * k
     local ix = mAccX >= 0 and math.floor(mAccX) or math.ceil(mAccX)
@@ -1694,6 +1694,7 @@ local function frameStep(dt)
 
     silentTarget, silentPos, silentEnt = nil, nil, nil
     trigHeld = triggerHeld()
+    local aimedCam = false
     if cfg.aim then
         local ok, e, part, pos = pcall(getTarget, cam, c, now)
         if ok and e then
@@ -1702,21 +1703,23 @@ local function frameStep(dt)
             local ssp = cam:WorldToViewportPoint(pos)
             silentScrC = Vector2.new(ssp.X, ssp.Y)
             if trigHeld then
+                -- v15: при LockCenter (шутеры от 1-го лица) игра перезаписывает камеру -> аим идёт через mousemoverel
                 local m = cfg.aimMethod
                 local locked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
                 if mousemoverel and (m == "Мышь" or (locked and m ~= "Тихий")) then
-                    pcall(mouseAim, cam, pos, c, dt)
+                    pcall(mouseAim, cam, pos, c)
                 elseif m == "Камера" or m == "Камера+Тихий" or m == "Мышь" or (m == "Тихий" and not hooked) then
                     camAim(cam, pos, dt, now)
+                    aimedCam = true
                 end
             end
         else
             stickyKey = nil
-            mAccX, mAccY = 0, 0
         end
     else
         stickyKey = nil
     end
+    if not aimedCam then aimCF = nil end
     fovStroke.Transparency = silentTarget and 0.1 or 0.5
 
     local lockOn = silentTarget ~= nil and cfg.showLock and silentEnt ~= nil
@@ -1754,6 +1757,7 @@ local mouse = lp:GetMouse()
 local function nearShooter(origin)
     return (origin - camPosC).Magnitude < 120 or (origin - myPosC).Magnitude < 120 or (origin - toolPosC).Magnitude < 120
 end
+-- v15: мягкий фильтр луча (минимальная длина 10, конус 0.7, радиус 120) — ловит дробовики, пистолеты и кастомные рейкасты
 local function bulletRay(origin, dir)
     if dir.Magnitude < 10 then return false end
     if dir.Unit:Dot(camLookC) < 0.7 then return false end
@@ -1771,6 +1775,7 @@ local function silentOn()
     end
     return rollOk
 end
+-- v15: глубокий спуф аргументов ремоутов: инстансы, точки, направления, CFrame, вложенные таблицы
 local function spoofArg(v, mp, depth)
     local tv = typeof(v)
     if tv == "Instance" then
@@ -1992,7 +1997,7 @@ end)
 
 -- ============ анимации интерфейса ============
 do
-local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v16 :: leo // root" }
+local SUBM = { "inject --esp --aim", "hook __namecall ... ok", "scanning entities", "stealth mode: on", "v15 :: leo // root" }
 local subI, subT0 = 1, os.clock()
 local glT, glEnd = os.clock() + 2, 0
 local rainAcc = 0
@@ -2141,7 +2146,7 @@ task.spawn(function()
     local barFill = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 102 }, barBg)
     bindGrad(new("UIGradient", {}, barFill))
     local steps = {
-        "[+] injecting core.ui", "[+] mounting 2d esp layer", "[+] compiling aim solver",
+        "[+] injecting core.ui", "[+] mounting billboard esp", "[+] compiling aim solver",
         hooked and "[+] hooks attached: namecall/index" or "[!] hooks unavailable", "[ok] access granted",
     }
     for i, s in ipairs(steps) do
@@ -2161,7 +2166,7 @@ task.spawn(function()
     tw(barFill, 0.4, { BackgroundTransparency = 1 })
     task.wait(0.45)
     boot:Destroy()
-    notify("Leo Hub v16 запущен")
+    notify("Leo Hub v15 запущен")
 end)
 
 end, function(e) return tostring(e) .. " | " .. tostring(debug.traceback()) end)
