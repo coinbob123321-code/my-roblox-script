@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.3 (full script, tail restored)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.4 (full script, fixed + tail completed)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -790,7 +790,8 @@ local function refreshEnts(camPos, now)
             e.dist = (e.hrp.Position - camPos).Magnitude
         end
     end
-    for i = n + 1, #entList do entList[i] = nil end
+    -- fix: чистим хвост с конца, чтобы не оставались дыры в массиве
+    for i = #entList, n + 1, -1 do entList[i] = nil end
     entN = n
 end
 local function byDist(a, b) return a.dist < b.dist end
@@ -1048,7 +1049,7 @@ end
 end
 local function refreshAll() for _, f in ipairs(renderers) do pcall(f) end end
 
--- ============ вкладки + элементы + страницы (всё в do-блоке, чтобы не упереться в лимит локальных) ============
+-- ============ вкладки + элементы + страницы ============
 do
 local TP = 34
 local sidebar = new("Frame", {
@@ -2218,11 +2219,12 @@ pcall(function()
                                 local toT = tp - a[1]
                                 if toT.Magnitude > 0.5 then
                                     a[2] = toT.Unit * math.max(a[2].Magnitude, toT.Magnitude + 4)
-                                    if not cfg.aimWall then
+                                    local tgt = silentTarget or (silentEnt and silentEnt.char)
+                                    if not cfg.aimWall and tgt then
                                         -- сквозь стены: луч видит только выбранную часть цели
                                         local rp = RaycastParams.new()
                                         rp.FilterType = Enum.RaycastFilterType.Include
-                                        rp.FilterDescendantsInstances = { silentTarget or silentEnt.char }
+                                        rp.FilterDescendantsInstances = { tgt }
                                         a[3] = rp
                                         a.n = math.max(a.n, 3)
                                     end
@@ -2238,8 +2240,9 @@ pcall(function()
                                 local toT = tp - r.Origin
                                 if toT.Magnitude > 0.5 then
                                     a[1] = Ray.new(r.Origin, toT.Unit * math.max(r.Direction.Magnitude, toT.Magnitude + 4))
-                                    if not cfg.aimWall then
-                                        a[2] = { silentTarget or silentEnt.char }
+                                    local tgt = silentTarget or (silentEnt and silentEnt.char)
+                                    if not cfg.aimWall and tgt then
+                                        a[2] = { tgt }
                                         a[3], a[4] = nil, nil
                                         a.n = 2
                                         m = "FindPartOnRayWithWhitelist"
@@ -2365,7 +2368,4 @@ connect(RunService.Heartbeat, function(dt)
             flatR = flatR.Magnitude > 0.01 and flatR.Unit or Vector3.zero
             local vel = Vector3.zero
             if dir.Magnitude > 0 then
-                vel = (look * dir:Dot(flatL) + flatR * dir:Dot(flatR)) * cfg.flySpeed
-            end
-            if flyUp or UIS:IsKeyDown(Enum.KeyCode.Space) then vel = vel + Vector3.new(0, cfg.flySpeed, 0) end
-            if flyDown or UIS:IsKeyDown(Enum.KeyC
+                vel = (look * dir:Dot(flatL) + flatR * dir:Dot(flatR)) * cfg.flySpe
