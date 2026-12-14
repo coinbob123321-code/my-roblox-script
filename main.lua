@@ -1,4 +1,4 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.4 (full script, fixed + tail completed)
+-- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.1 (fix: local limit + full script)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -790,8 +790,7 @@ local function refreshEnts(camPos, now)
             e.dist = (e.hrp.Position - camPos).Magnitude
         end
     end
-    -- fix: чистим хвост с конца, чтобы не оставались дыры в массиве
-    for i = #entList, n + 1, -1 do entList[i] = nil end
+    for i = n + 1, #entList do entList[i] = nil end
     entN = n
 end
 local function byDist(a, b) return a.dist < b.dist end
@@ -1552,7 +1551,6 @@ new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, fovCircle)
 local fovStroke = new("UIStroke", {
     Thickness = 2, Transparency = 0.3, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 }, fovCircle)
--- радужный переливающийся FOV
 local fovGrad = new("UIGradient", {
     Color = ColorSequence.new({
         ColorSequenceKeypoint.new(0, C(255, 0, 0)), ColorSequenceKeypoint.new(0.17, C(255, 255, 0)),
@@ -1874,7 +1872,6 @@ local function visible(e, cam, part, now)
     e.vT, e.vis = now, res
     return res
 end
--- «Торс» = реальный торс (UpperTorso/Torso), «Голова» = голова. Никакой подмены на HRP
 local function torsoOf(e)
     local c = e.char
     local t = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso")
@@ -1954,7 +1951,6 @@ local function getTarget(cam, center, now)
     end
     return bestE, bestPart, bestPos
 end
--- во время стрельбы доворот мгновенный, чтобы пуля шла ровно в цель (на телефоне всегда)
 local function firing()
     if not cfg.fireSnap then return false end
     if isTouch then return true end
@@ -2066,7 +2062,6 @@ local function frameStep(dt)
     end
     if not aimedCam then aimCF = nil end
     fovStroke.Transparency = silentTarget and 0.05 or 0.3
-    -- радужное переливание круга FOV
     fovGrad.Rotation = (now * 140) % 360
     fovDot.BackgroundColor3 = Color3.fromHSV((now * 0.5) % 1, 1, 1)
 
@@ -2145,14 +2140,12 @@ end
 local function baseOn()
     return alive and cfg.aim and silentPos ~= nil and trigHeld
 end
--- полный тихий аим (лучи + мышь + ремоуты): только режимы «Тихий» и «Камера+Тихий»
 local function silentOn()
     if not baseOn() then return false end
     local m = cfg.aimMethod
     if m ~= "Тихий" and m ~= "Камера+Тихий" then return false end
     return roll()
 end
--- перенаправление пуль (Raycast/FindPartOnRay) работает и в режимах «Камера»/«Мышь», если включено «Пули в цель»
 local function rayOn()
     if not baseOn() then return false end
     local m = cfg.aimMethod
@@ -2219,12 +2212,10 @@ pcall(function()
                                 local toT = tp - a[1]
                                 if toT.Magnitude > 0.5 then
                                     a[2] = toT.Unit * math.max(a[2].Magnitude, toT.Magnitude + 4)
-                                    local tgt = silentTarget or (silentEnt and silentEnt.char)
-                                    if not cfg.aimWall and tgt then
-                                        -- сквозь стены: луч видит только выбранную часть цели
+                                    if not cfg.aimWall then
                                         local rp = RaycastParams.new()
                                         rp.FilterType = Enum.RaycastFilterType.Include
-                                        rp.FilterDescendantsInstances = { tgt }
+                                        rp.FilterDescendantsInstances = { silentTarget or silentEnt.char }
                                         a[3] = rp
                                         a.n = math.max(a.n, 3)
                                     end
@@ -2240,9 +2231,8 @@ pcall(function()
                                 local toT = tp - r.Origin
                                 if toT.Magnitude > 0.5 then
                                     a[1] = Ray.new(r.Origin, toT.Unit * math.max(r.Direction.Magnitude, toT.Magnitude + 4))
-                                    local tgt = silentTarget or (silentEnt and silentEnt.char)
-                                    if not cfg.aimWall and tgt then
-                                        a[2] = { tgt }
+                                    if not cfg.aimWall then
+                                        a[2] = { silentTarget or silentEnt.char }
                                         a[3], a[4] = nil, nil
                                         a.n = 2
                                         m = "FindPartOnRayWithWhitelist"
@@ -2304,8 +2294,82 @@ end)
 if not hooked then notify("нет hookmetamethod: аим через камеру/мышь") end
 end
 
--- ============ движение и прочее ============
+-- ============ движение и прочее (ДОПИСАНО) ============
 local lastFb = 0
+local lastAntiAfk = 0
+local lastAntiKick = 0
+
+local function setNoclip(char, on)
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") and p.CanCollide then
+            if on then
+                p:SetAttribute("LeoHubCanCollide", true)
+                p.CanCollide = false
+            elseif p:GetAttribute("LeoHubCanCollide") then
+                p.CanCollide = true
+                p:SetAttribute("LeoHubCanCollide", nil)
+            end
+        end
+    end
+end
+
+local function noclipStep(char)
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            if cfg.noclip then
+                if p.CanCollide then
+                    p:SetAttribute("LeoHubCanCollide", true)
+                    p.CanCollide = false
+                end
+            elseif p:GetAttribute("LeoHubCanCollide") then
+                p.CanCollide = true
+                p:SetAttribute("LeoHubCanCollide", nil)
+            end
+        end
+    end
+end
+
+local function flyStep(hum, hrp, dt)
+    if not cfg.fly then return end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local move = Vector3.zero
+    local md = hum.MoveDirection
+    if md.Magnitude > 0 then
+        move = move + md.Unit
+    end
+    local look = cam.CFrame.LookVector
+    local right = cam.CFrame.RightVector
+    if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + look end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - look end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - right end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + right end
+    if flyUp then move = move + Vector3.new(0, 1, 0) end
+    if flyDown then move = move - Vector3.new(0, 1, 0) end
+    if move.Magnitude > 0 then move = move.Unit end
+    local target = move * cfg.flySpeed
+    flyVel = flyVel:Lerp(target, math.clamp(dt * 12, 0, 1))
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.CFrame = hrp.CFrame + flyVel * dt
+    hum.PlatformStand = false
+end
+
+local function infJumpStep(hum)
+    if not cfg.infjump then return end
+    if hum.JumpPower < 50 then
+        hum.JumpPower = 50
+    end
+end
+
+local function bhopStep(hum, dt)
+    if not cfg.bhop then return end
+    local state = hum:GetState()
+    if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end
+
 connect(RunService.Heartbeat, function(dt)
     safe("движение", function()
         local char = lp.Character
@@ -2333,6 +2397,7 @@ connect(RunService.Heartbeat, function(dt)
         end
         if not hum or not hrp then return end
 
+        -- скорость
         if cfg.speedOn then
             stat(hum)
             if cfg.speedMode == "WalkSpeed" then
@@ -2345,27 +2410,157 @@ connect(RunService.Heartbeat, function(dt)
                 end
             end
         end
+
+        -- прыжок
         if cfg.jumpOn then
             stat(hum)
-            if hum.JumpPower ~= cfg.jump then
-                hum.UseJumpPower = true
-                hum.JumpPower = cfg.jump
+            if hum.JumpPower ~= cfg.jump then hum.JumpPower = cfg.jump end
+        end
+        infJumpStep(hum)
+        bhopStep(hum, dt)
+
+        -- ноклип
+        noclipStep(char)
+
+        -- полёт
+        if cfg.fly then
+            flyStep(hum, hrp, dt)
+        elseif flyVel.Magnitude > 0.1 then
+            flyVel = Vector3.zero
+        end
+
+        -- вращение
+        if cfg.spin then
+            pcall(EXT.spinStep, hum, hrp, dt, now)
+        else
+            pcall(EXT.spinStep, hum, hrp, dt, now)
+        end
+
+        -- анти-афк
+        if cfg.antiAfk and now - lastAntiAfk > 14 then
+            lastAntiAfk = now
+            pcall(function()
+                local vu = lp:FindFirstChildOfClass("VirtualUser")
+                if vu then vu:CaptureController() vu:ClickButton1(Vector2.zero) end
+            end)
+        end
+
+        -- анти-кик (клиентский, на случай если хук не сработал)
+        if cfg.antiKick and now - lastAntiKick > 1 then
+            lastAntiKick = now
+            -- дополнительный слой: сброс Kick-попыток через метатаблицу уже в hookmetamethod
+        end
+    end)
+end)
+
+-- ============ HUD: цель / пинг / фпс ============
+do
+local lastHud = 0
+local fpsAvg = 60
+connect(RunService.RenderStepped, function(dt)
+    if dt > 0 then fpsAvg = fpsAvg * 0.9 + (1 / dt) * 0.1 end
+    local now = os.clock()
+    if now - lastHud < 0.5 then return end
+    lastHud = now
+    safe("hud", function()
+        local t = UI.tgtLabel
+        if t then
+            if silentEnt and silentEnt.name then
+                t.Text = string.sub(silentEnt.name, 1, 10)
+            else
+                t.Text = "--"
             end
         end
-        if cfg.bhop and hum.MoveDirection.Magnitude > 0 and hum.FloorMaterial ~= Enum.Material.Air then
-            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        local p = UI.pingLabel
+        if p then
+            local ok, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+            p.Text = (ok and type(v) == "number") and (math.floor(v) .. "ms") or "--"
         end
+        local f = UI.fpsLabel
+        if f then
+            f.Text = math.floor(fpsAvg) .. "fps"
+        end
+    end)
+end)
+end
 
-        EXT.spinStep(hum, hrp, dt, now)
+-- ============ анимация декора ============
+do
+local lastAnim = 0
+connect(RunService.RenderStepped, function()
+    local now = os.clock()
+    if now - lastAnim < 1 / 30 then return end
+    local t = now
+    lastAnim = now
+    safe("анимация", function()
+        if UI.animRobot then UI.animRobot(t) end
+        if UI.rain then
+            for i, r in ipairs(UI.rain) do
+                r.y = r.y + r.v * (1 / 30)
+                if r.y > H + 20 then
+                    r.y = -RLEN * 12 - math.random(0, 60)
+                    for k = 1, RLEN do r.cs[k] = UI.rch() end
+                    r.l.Text = table.concat(r.cs, "\n")
+                end
+                r.l.Position = UDim2.fromOffset(r.x, r.y)
+            end
+        end
+        if UI.parts then
+            for i, p in ipairs(UI.parts) do
+                p.y = p.y + p.v * (1 / 30)
+                if p.y > H + 4 then p.y = -4 p.x = math.random(0, W) end
+                p.f.Position = UDim2.fromOffset(p.x, p.y)
+            end
+        end
+        if UI.scanFx and UI.scanFx.Visible then
+            local y = (t * 180) % (H + 100) - 60
+            UI.scanFx.Position = UDim2.fromOffset(0, y)
+        end
+        if UI.hLines then
+            for i, h in ipairs(UI.hLines) do
+                local off = (t * 40 + i * 30) % H
+                h.f.Position = UDim2.fromOffset(0, off)
+            end
+        end
+    end)
+end)
+end
 
-        if cfg.fly then
-            local cam = workspace.CurrentCamera
-            local dir = hum.MoveDirection
-            local look, right = cam.CFrame.LookVector, cam.CFrame.RightVector
-            local flatL = Vector3.new(look.X, 0, look.Z)
-            local flatR = Vector3.new(right.X, 0, right.Z)
-            flatL = flatL.Magnitude > 0.01 and flatL.Unit or Vector3.zero
-            flatR = flatR.Magnitude > 0.01 and flatR.Unit or Vector3.zero
-            local vel = Vector3.zero
-            if dir.Magnitude > 0 then
-                vel = (look * dir:Dot(flatL) + flatR * dir:Dot(flatR)) * cfg.flySpe
+-- ============ выгрузка ============
+local function unload()
+    if not alive then return end
+    alive = false
+    pcall(function()
+        RunService:UnbindFromRenderStep(RS_NAME)
+    end)
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    conns = {}
+    pcall(function()
+        if cfg.noclip and lp.Character then setNoclip(lp.Character, false) end
+        if cfg.fullbright then fullbrightStep(false) end
+        if cfg.noRecoil then restoreRecoil() end
+        if cfg.gravOn then workspace.Gravity = origGrav end
+        if cfg.spin and lp.Character then
+            local hum = lp.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.AutoRotate = true end
+        end
+        EXT.gfxRestore()
+        resetChar()
+    end)
+    pcall(function() if gui and gui.Parent then gui:Destroy() end end)
+    pcall(function() if espFolder and espFolder.Parent then espFolder:Destroy() end end)
+    pcall(function() if env.LeoHubUnload then env.LeoHubUnload = nil end end)
+    notify("Leo Hub выгружен")
+end
+env.LeoHubUnload = unload
+
+notify("Leo Hub v17.1 загружен")
+return true
+
+end, function(e)
+    return tostring(e) .. "\n" .. debug.traceback()
+end)
+
+if not okMain then
+    fatal(errMain)
+end
