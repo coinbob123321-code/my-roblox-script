@@ -1,4 +1,4 @@
--- Leo Hub v18 (full, completed)
+-- Leo Hub v18 (full, completed, fixed notify)
 -- executor: delta/arceus/fluxus/krnl/codex, mobile + pc
 -- thin FOV, wall rules per aim mode, spin fix, new FX
 
@@ -1624,6 +1624,7 @@ do
     UI.status = statBox
 end
 selectTab("Прицел", true)
+notify("Leo Hub загружен")
 end
 
 local function holdBtn(text, y, setter)
@@ -2577,7 +2578,6 @@ env.LeoHubUnload = function()
     print("[LeoHub] unloaded")
 end
 
-notify("Leo Hub загружен")
 print("[LeoHub] loaded")
 
 end)
