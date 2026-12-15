@@ -2282,161 +2282,152 @@ end
 
 local function updateAimVisuals(cam, lockEnt, lockPos, now)
     local vp = cam.ViewportSize
+    local center = cam.ViewportSize / 2
     fovCircle.Visible = cfg.showFov and cfg.aim
     if fovCircle.Visible then
         local d = cfg.fov * 2
         sp(fovCircle, "Size", UDim2.fromOffset(d, d))
         sp(fovStroke, "Thickness", cfg.fovThick)
-        fovCircle.Position = UDim2.fromScale(0.5, 0.5)
+        sp(fovCircle, "Position", UDim2.fromScale(center.X / vp.X, center.Y / vp.Y))
     end
-    fovDot.Visible = false
+    fovDot.Visible = cfg.showFov and cfg.aim
+    if fovDot.Visible then
+        fovDot.Position = UDim2.fromOffset(center.X, center.Y)
+        fovDot.BackgroundColor3 = lockEnt and C_LOCK or WHITE
+    end
 
-    if lockEnt and cfg.showLock and lockEnt.hrp and lockEnt.hrp.Parent then
-        lockBB.Enabled = true
-        lockBB.Adornee = lockEnt.head or lockEnt.hrp
+    local locked = lockEnt ~= nil
+    if cfg.showLock and lockEnt and lockPos then
+        local sp2, on = cam:WorldToViewportPoint(lockPos)
+        if on then
+            lockBB.Enabled = true
+            lockBB.Adornee = lockEnt.head or lockEnt.hrp
+            lockBB.StudsOffsetWorldSpace = Vector3.new(0, 0.3, 0)
+            lockBB.MaxDistance = cfg.aimDist
+        else
+            lockBB.Enabled = false
+        end
     else
         lockBB.Enabled = false
     end
 
-    local ll = UI.lockLine
     if cfg.lockLine and lockEnt and lockPos then
-        local a = cam:WorldToViewportPoint(lockPos)
-        if a.Z > 0 then
-            local sx, sy = vp.X / 2, vp.Y / 2
-            local dist = math.sqrt((a.X - sx) ^ 2 + (a.Y - sy) ^ 2)
-            if dist > 2 then
-                ll.Visible = true
-                setLine(ll, Vector2.new(sx, sy), Vector2.new(a.X, a.Y), 1)
-            else
-                ll.Visible = false
-            end
+        local sp2, on = cam:WorldToViewportPoint(lockPos)
+        if on then
+            UI.lockLine.Visible = true
+            UI.lockLine.BackgroundColor3 = C_LOCK
+            setLine(UI.lockLine, center, Vector2.new(sp2.X, sp2.Y), 1)
         else
-            ll.Visible = false
+            UI.lockLine.Visible = false
         end
     else
-        ll.Visible = false
+        UI.lockLine.Visible = false
     end
 
     if UI.crossUpdate then
-        UI.crossUpdate(UDim2.fromScale(0.5, 0.5), lockEnt ~= nil, now)
+        UI.crossUpdate(center, locked, now)
     end
-
-    if UI.hudUpdate then UI.hudUpdate(lockEnt) end
+    return locked
 end
 
--- ============ main loop ============
-local fpsFrames, fpsT, fpsShown = 0, 0, 60
-local statusT = 0
-local now_clock = os.clock()
+-- ============ ОСНОВНОЙ ЦИКЛ ============
+local lastFrame, frameCount, fpsTimer, fpsVal = os.clock(), 0, 0, 60
+local statusTimer = 0
+local lastEntRefresh = 0
+local lastGfx = 0
+local lastAnim = 0
 
-local function updateFps(dt)
-    fpsFrames = fpsFrames + 1
-    if now_clock - fpsT >= 0.5 then
-        fpsShown = round(fpsFrames / (now_clock - fpsT))
-        fpsFrames, fpsT = 0, now_clock
-        FXL.fps = fpsShown
-        FXL.update(false)
+local function getFps(now)
+    frameCount = frameCount + 1
+    if now - fpsTimer >= 1 then
+        fpsVal = frameCount / (now - fpsTimer)
+        frameCount, fpsTimer = 0, now
+        FXL.fps = fpsVal
     end
+    return fpsVal
 end
 
-local function updateFx(now, dt)
-    if UI.rain and cfg.rain then
-        for i, r in ipairs(UI.rain) do
-            local y = r.y + r.v * dt
-            if y > H then
-                y = -UI.RLEN * 12
-                r.v = math.random(35, 110)
-                r.x = (i - 1) * (W / #UI.rain) + 3
-            end
-            r.y = y
-            r.l.Position = UDim2.fromOffset(r.x, y)
-            if math.random() < 0.05 then
-                local k = math.random(1, #r.cs)
-                r.cs[k] = UI.rch()
-                r.l.Text = table.concat(r.cs, "\n")
-            end
-        end
+local function updateStatus(cam, lockEnt, now)
+    if now - statusTimer < 0.25 then return end
+    statusTimer = now
+    local fps = math.floor(fpsVal + 0.5)
+    local ping = math.floor(getPing(now) * 1000 + 0.5)
+    if UI.fpsLabel then UI.fpsLabel.Text = fps .. " FPS" end
+    if UI.pingLabel then UI.pingLabel.Text = ping .. " ms" end
+    if UI.tgtLabel then
+        UI.tgtLabel.Text = lockEnt and string.sub(lockEnt.name, 1, 10) or "--"
     end
-    if UI.parts and cfg.particles then
-        for i, p in ipairs(UI.parts) do
-            p.y = p.y - p.v * dt
-            if p.y < -10 then p.y = H + 10; p.x = math.random(0, W) end
-            p.f.Position = UDim2.fromOffset(p.x, p.y)
-        end
-    end
-    if UI.scanFx and cfg.scanFx then
-        local sy = UI.scanFx.Position.Y.Offset + 400 * dt
-        if sy > H then sy = -50 end
-        UI.scanFx.Position = UDim2.fromOffset(0, sy)
-    end
-    EXT.gfxStep(now)
-    if cfg.fullbright and not lightOrig then
-        fullbrightStep(true)
-    elseif not cfg.fullbright and lightOrig then
-        fullbrightStep(false)
-    end
-    hitboxStep()
-    for i = #renderers, 1, -1 do
-        local f = renderers[i]
-        local ok = pcall(f)
-        if not ok then table.remove(renderers, i) end
-    end
-    for i = #accentObjs, 1, -1 do
-        local b = accentObjs[i]
-        if b[1].Parent then b[1][b[2]] = accent else table.remove(accentObjs, i) end
+    if UI.status then
+        local lines = {
+            string.format("fps: %d", fps),
+            string.format("ping: %d ms", ping),
+            string.format("ents: %d", entN),
+            string.format("aim: %s", cfg.aim and "on" or "off"),
+            string.format("esp: %s", cfg.esp and "on" or "off"),
+            string.format("fx: %d", FXL.level),
+        }
+        UI.status.Text = table.concat(lines, "\n")
     end
 end
 
-local function moveStep(dt)
+local flyWas = false
+local function applyMovement(dt)
     local char = lp.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not (char and hum and hrp and hum.Health > 0) then return end
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+    if not hum or not hrp then return end
 
     if cfg.speedOn then
         if cfg.speedMode == "CFrame" then
             local md = hum.MoveDirection
-            if md.Magnitude > 0.1 and not cfg.fly then
+            if md.Magnitude > 0.1 then
                 hrp.CFrame = hrp.CFrame + md.Unit * cfg.speed * dt
             end
         else
             hum.WalkSpeed = cfg.speed
         end
-    elseif not cfg.fly then
-        local s = origStat[hum]
-        if s and hum.WalkSpeed ~= s.ws then hum.WalkSpeed = s.ws end
+    elseif cfg.speedMode == "WalkSpeed" then
+        hum.WalkSpeed = 16
     end
-    if cfg.jumpOn then hum.JumpPower = cfg.jump end
-    if cfg.infjump then hum.JumpPower = 1e5 end
-    if cfg.bhop and UIS:IsKeyDown(Enum.KeyCode.Space) then hum.Jump = true end
+
+    if cfg.jumpOn then
+        hum.JumpPower = cfg.jump
+        hum.UseJumpPower = true
+    end
 
     if cfg.noclip then
         for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+            if p:IsA("BasePart") then p.CanCollide = false end
         end
     end
 
     if cfg.fly then
-        local camCF = workspace.CurrentCamera.CFrame
-        local move = Vector3.zero
-        if UIS:IsKeyDown(Enum.KeyCode.W) then move += camCF.LookVector end
-        if UIS:IsKeyDown(Enum.KeyCode.S) then move -= camCF.LookVector end
-        if UIS:IsKeyDown(Enum.KeyCode.A) then move -= camCF.RightVector end
-        if UIS:IsKeyDown(Enum.KeyCode.D) then move += camCF.RightVector end
-        if flyUp then move += Vector3.new(0, 1, 0) end
-        if flyDown then move -= Vector3.new(0, 1, 0) end
-        if move.Magnitude > 0.1 then
-            flyVel = flyVel:Lerp(move.Unit * cfg.flySpeed, 0.25)
-        else
-            flyVel = flyVel:Lerp(Vector3.zero, 0.15)
-        end
         hum.PlatformStand = true
-        hrp.Velocity = flyVel
-        hrp.CFrame = hrp.CFrame + flyVel * dt
-    elseif hum.PlatformStand and not cfg.spin then
+        local move = Vector3.zero
+        local md = hum.MoveDirection
+        if md.Magnitude > 0.1 then move = move + md.Unit end
+        if flyUp then move = move + Vector3.new(0, 1, 0) end
+        if flyDown then move = move - Vector3.new(0, 1, 0) end
+        if move.Magnitude > 0.01 then
+            hrp.CFrame = hrp.CFrame + move.Unit * cfg.flySpeed * dt
+        end
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        flyWas = true
+    elseif flyWas then
         hum.PlatformStand = false
+        flyWas = false
     end
 
+    if cfg.infJump and hum.FloorMaterial ~= Enum.Material.Air then
+        hum.Jump = true
+    end
+    if cfg.bhop and UIS:IsKeyDown(Enum.KeyCode.Space) then
+        hum.Jump = true
+    end
+end
+
+local function applyWorld()
     if cfg.gravOn then
         workspace.Gravity = cfg.grav
         gravApplied = true
@@ -2444,155 +2435,153 @@ local function moveStep(dt)
         workspace.Gravity = origGrav
         gravApplied = false
     end
-
     if cfg.fovOn and workspace.CurrentCamera then
         workspace.CurrentCamera.FieldOfView = cfg.fovVal
-    elseif workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView ~= 70 and not cfg.fovOn then
-        workspace.CurrentCamera.FieldOfView = 70
     end
-
-    EXT.spinStep(hum, hrp, dt, os.clock())
+    if cfg.fullbright then
+        fullbrightStep(true)
+    elseif lightOrig then
+        fullbrightStep(false)
+    end
 end
 
-local function mainStep()
-    if not alive then return end
-    local now = os.clock()
-    now_clock = now
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local dt = 1/60
-    local last = now
-    refreshEnts(cam.CFrame.Position, now)
-    local lockE, lockPos = nil, nil
-    if cfg.aim then
-        lockE = aimStep(cam, now)
-        if silentEnt then lockE = silentEnt end
-        lockPos = silentPos
-    end
-    if cfg.esp then
-        for i = 1, entN do
-            local e = entList[i]
-            drawEsp(e, cam, cam.ViewportSize, lockE and lockE.key or nil, now)
-        end
-    else
-        for k, o in pairs(espObjs) do hideEsp(o) end
-    end
-    if updateRadar then updateRadar(cam, lockE and lockE.key or nil) end
-    updateAimVisuals(cam, lockE, lockPos, now)
-    if UI.animRobot then UI.animRobot(now) end
-    updateFx(now, dt)
-    if UI.status and now - statusT > 0.5 then
-        statusT = now
-        local s = string.format(
-            "AIM:%s  ESP:%s  FLY:%s  NOCLIP:%s\nFPS:%d  ENT:%d  FOV:%d",
-            cfg.aim and "on" or "off", cfg.esp and "on" or "off",
-            cfg.fly and "on" or "off", cfg.noclip and "on" or "off",
-            fpsShown, entN, cfg.fov
-        )
-        if UI.status.Text ~= s then UI.status.Text = s end
-        if UI.fpsLabel then setText(UI.fpsLabel, "FPS " .. fpsShown) end
-        if UI.pingLabel then
-            local p = round((getPing and getPing(now) or 0) * 1000)
-            setText(UI.pingLabel, "PING " .. p)
-        end
-        if UI.tgtLabel then
-            setText(UI.tgtLabel, lockE and string.sub(lockE.name, 1, 8) or "--")
+local antiAfkT = 0
+local function antiAfkStep()
+    if not cfg.antiAfk then return end
+    local char = lp.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        local t = os.clock()
+        if t - antiAfkT > 30 then
+            antiAfkT = t
+            hum.Jump = true
         end
     end
 end
 
-RunService.RenderStepped:Connect(function(dt)
-    if not alive then return end
-    local now = os.clock()
-    now_clock = now
+local function mainLoop()
     local cam = workspace.CurrentCamera
     if not cam then return end
-    refreshEnts(cam.CFrame.Position, now)
-    local lockE, lockPos = nil, nil
+    local now = os.clock()
+    local dt = math.min(now - lastFrame, 0.1)
+    lastFrame = now
+
+    getFps(now)
+
+    local camPos = cam.CFrame.Position
+    if now - lastEntRefresh > 0.08 then
+        lastEntRefresh = now
+        refreshEnts(camPos, now)
+        table.sort(entList, byDist)
+        calcOffset(now)
+    end
+
+    local center = cam.ViewportSize / 2
+    local lockEnt, lockPos = nil, nil
     if cfg.aim then
-        lockE = aimStep(cam, now)
-        if silentEnt then lockE = silentEnt end
-        lockPos = silentPos
+        lockEnt = aimStep(cam, now)
+        if lockEnt then
+            lockPos = silentPos
+        end
     end
-    if cfg.esp then
-        for i = 1, entN do
-            local e = entList[i]
-            drawEsp(e, cam, cam.ViewportSize, lockE and lockE.key or nil, now)
-        end
-    else
-        for k, o in pairs(espObjs) do hideEsp(o) end
+    local lockKey = lockEnt and lockEnt.key or nil
+
+    for i = 1, entN do
+        local e = entList[i]
+        safe("esp", drawEsp, e, cam, cam.ViewportSize, lockKey, now)
     end
-    if updateRadar then updateRadar(cam, lockE and lockE.key or nil) end
-    updateAimVisuals(cam, lockE, lockPos, now)
-    if UI.animRobot then UI.animRobot(now) end
-    updateFx(now, dt)
-    updateFps(dt)
-    moveStep(dt)
-    if UI.status and now - statusT > 0.5 then
-        statusT = now
-        local s = string.format(
-            "AIM:%s  ESP:%s  FLY:%s  NOCLIP:%s\nFPS:%d  ENT:%d  FOV:%d",
-            cfg.aim and "on" or "off", cfg.esp and "on" or "off",
-            cfg.fly and "on" or "off", cfg.noclip and "on" or "off",
-            fpsShown, entN, cfg.fov
-        )
-        if UI.status.Text ~= s then UI.status.Text = s end
-        if UI.fpsLabel then setText(UI.fpsLabel, "FPS " .. fpsShown) end
-        if UI.pingLabel then
-            local p = round((getPing and getPing(now) or 0) * 1000)
-            setText(UI.pingLabel, "PING " .. p)
+
+    if updateRadar then
+        safe("radar", updateRadar, cam, lockKey)
+    end
+
+    safe("aimvis", updateAimVisuals, cam, lockEnt, lockPos, now)
+
+    safe("hud", function()
+        if UI.hudUpdate then UI.hudUpdate(lockEnt) end
+    end)
+
+    safe("move", applyMovement, dt)
+    safe("world", applyWorld)
+    safe("hitbox", hitboxStep)
+    safe("spin", function()
+        local char = lp.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hum and hrp then EXT.spinStep(hum, hrp, dt, now) end
+    end)
+    safe("gfx", function() EXT.gfxStep(now) end)
+    safe("afk", antiAfkStep)
+
+    if now - lastAnim > 0.05 then
+        lastAnim = now
+        if UI.animRobot then UI.animRobot(now) end
+        if UI.rain then
+            for i, r in ipairs(UI.rain) do
+                r.y = r.y + r.v * dt * 2
+                if r.y > H + 10 then
+                    r.y = -UI.RLEN * 12
+                    for k = 1, UI.RLEN do r.cs[k] = UI.rch() end
+                    r.l.Text = table.concat(r.cs, "\n")
+                end
+                r.l.Position = UDim2.fromOffset(r.x, r.y)
+            end
         end
-        if UI.tgtLabel then
-            setText(UI.tgtLabel, lockE and string.sub(lockE.name, 1, 8) or "--")
-        end
+    end
+
+    if now - lastGfx > 1 then
+        lastGfx = now
+        FXL.update()
+    end
+
+    updateStatus(cam, lockEnt, now)
+
+    if not alive then return end
+end
+
+-- ============ ЗАПУСК ============
+local loopConn
+loopConn = RunService.RenderStepped:Connect(function()
+    if not alive then return end
+    safe("loop", mainLoop)
+end)
+
+connect(UIS.InputBegan, function(i, gpe)
+    if gpe then return end
+    if i.KeyCode == Enum.KeyCode.RightShift or i.KeyCode == Enum.KeyCode.L then
+        setOpen(not isOpen)
     end
 end)
 
--- ============ анти-афк, анти-кик ============
-task.spawn(function()
-    while alive do
-        task.wait(60)
-        if cfg.antiAfk then
-            pcall(function() lp:SetAttribute("antiAfk", os.time()) end)
-            pcall(function() UIS:IsKeyDown(Enum.KeyCode.Space) end)
-            pcall(function() if lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") then
-                lp.Character.HumanoidRootPart.CFrame = lp.Character.HumanoidRootPart.CFrame * CFrame.Angles(0, 0.001, 0)
-            end end)
-        end
-    end
-end)
-
-connect(lp.OnTeleport, function() alive = false end)
-
-connect(workspace.ChildAdded, function(c)
-    if c:IsA("Model") and Players:GetPlayerFromCharacter(c) == lp then
-        resetChar()
-    end
-end)
-
+-- ============ ВЫГРУЗКА ============
 env.LeoHubUnload = function()
     alive = false
+    pcall(function() if loopConn then loopConn:Disconnect() end end)
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     conns = {}
-    for _, o in pairs(espObjs) do pcall(function() destroyEsp(o) end) end
-    espObjs = {}
-    if env.LeoHubUnload == nil then return end
+    pcall(fullbrightStep, false)
+    pcall(EXT.gfxRestore)
+    pcall(resetChar)
+    pcall(restoreRecoil)
+    pcall(function() workspace.Gravity = origGrav end)
+    pcall(function()
+        for _, o in pairs(espObjs) do
+            for _, k in ipairs({ "bb", "top", "bot", "dotG", "hl", "tracer" }) do
+                pcall(function() o[k]:Destroy() end)
+            end
+        end
+    end)
     pcall(function() gui:Destroy() end)
     pcall(function() espFolder:Destroy() end)
     env.LeoHubUnload = nil
-    notify("Leo Hub выгружен")
+    print("[LeoHub] unloaded")
 end
 
-end) -- xpcall
+notify("Leo Hub загружен")
+print("[LeoHub] loaded")
+
+end)
 
 if not okMain then
-    fatal("Главный блок упал: " .. tostring(errMain))
-end
-
-if alive then
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("SendNotification", {
-            Title = "Leo Hub v18", Text = "Загружен. FOV, ESP, Aim готовы.", Duration = 5,
-        })
-    end)
+    fatal(errMain)
 end
