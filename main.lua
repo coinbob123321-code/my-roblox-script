@@ -1,4 +1,7 @@
--- language: Luau, executor: delta/arceus/fluxus/krnl/codex, mobile + pc, Leo Hub v17.1 (fix: local limit + full script)
+-- Leo Hub v18 (full, completed)
+-- executor: delta/arceus/fluxus/krnl/codex, mobile + pc
+-- thin FOV, wall rules per aim mode, spin fix, new FX
+
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.LeoHubUnload then pcall(env.LeoHubUnload) end
@@ -45,8 +48,9 @@ local RS_NAME = rname(10)
 local cfg = {
     aim = false, aimMethod = "Камера+Тихий", aimPart = "Голова", aimTrigger = "Всегда", aimPriority = "К прицелу",
     aimCenter = "Центр", aimOffY = 0,
-    fov = 160, smooth = 4, predict = 0, autoPredict = false, hitChance = 100, aimDist = 2000, humanize = 0,
-    aimTeam = true, aimWall = false, sticky = true, skipFF = true, showFov = true, showLock = true,
+    fov = 160, fovThick = 1, smooth = 4, predict = 0, autoPredict = false, hitChance = 100, aimDist = 2000, humanize = 0,
+    aimTeam = true, aimWall = false, mouseWall = true, camThrough = true,
+    sticky = true, skipFF = true, showFov = true, showLock = true, lockLine = true, targetHud = true, crosshair = false,
     headRand = false, remoteSpoof = true, bots = true, botSkipAnch = false,
     bulletFix = true, fireSnap = true,
     esp = false, box = true, boxStyle = "Углы", chams = true, names = true, health = true, hpText = false,
@@ -58,18 +62,16 @@ local cfg = {
     noclip = false, fly = false, flySpeed = 120, fovOn = false, fovVal = 90, gravOn = false, grav = 60,
     noRecoil = false, hitbox = false, hitSize = 8,
     antiAfk = true, antiKick = true, theme = "Матрица", uiScale = 100, sound = true, particles = true,
-    rain = true, scanFx = true,
-    -- графика
+    rain = true, scanFx = true, fxMode = "Авто",
     gfx = false, gfxPreset = "Своя", gfxQuality = 10, gfxBright = 2, gfxExposure = 0, gfxAmb = 0,
     gfxShadows = true, gfxNoFog = false, gfxSat = 0, gfxContrast = 0, gfxTint = "Нет",
     gfxBloom = 0, gfxBloomSize = 24, gfxBlur = 0, gfxRays = 0, gfxRefl = 100,
-    -- вращение
     spin = false, spinSpeed = 720, spinAxis = "Y (вбок)", spinDir = "Вправо", spinMode = "Плавно",
     spinRamp = true, spinSwing = 3, spinStep = 45,
 }
 local OPT = {
     method = { "Камера+Тихий", "Камера", "Мышь", "Тихий" },
-    part = { "Голова", "Торс", "Авто" },
+    part = { "Голова", "Торс", "Ноги", "Случайно", "Авто" },
     trig = { "Всегда", "ПКМ", "ЛКМ", "Кнопка" },
     prio = { "К прицелу", "Ближайший", "Мало HP" },
     tracer = { "Снизу", "Центр" },
@@ -82,12 +84,14 @@ local OPT = {
     spinAxis = { "Y (вбок)", "X (сальто)", "Z (бочка)", "Все оси" },
     spinDir = { "Вправо", "Влево", "Туда-сюда" },
     spinMode = { "Плавно", "Рывками" },
+    fxMode = { "Авто", "Полные", "Лёгкие", "Мин" },
 }
 local THEMES = {
     ["Матрица"] = C(0, 255, 110), ["Неон"] = C(0, 235, 255), ["Кровь"] = C(255, 45, 75),
     ["Вирус"] = C(185, 95, 255), ["Янтарь"] = C(255, 176, 0), ["Призрак"] = C(215, 228, 255),
+    ["Сакура"] = C(255, 105, 190), ["Океан"] = C(40, 150, 255),
 }
-local themeNames = { "Матрица", "Неон", "Кровь", "Вирус", "Янтарь", "Призрак" }
+local themeNames = { "Матрица", "Неон", "Кровь", "Вирус", "Янтарь", "Призрак", "Сакура", "Океан" }
 local function mix2(c) return c:Lerp(C(12, 22, 30), 0.55) end
 local accent = THEMES[cfg.theme]
 local accent2 = mix2(accent)
@@ -97,7 +101,8 @@ local TEXT, DIM, MUTED, OFF = C(210, 255, 228), C(122, 170, 142), C(66, 102, 82)
 local C_ENEMY, C_TEAM, C_BOT, C_LOCK = C(255, 60, 80), C(70, 255, 140), C(80, 215, 255), C(255, 235, 90)
 local FONT, FONTB, LOGO = Enum.Font.RobotoMono, Enum.Font.Code, Enum.Font.Arcade
 
--- ============ звуки ============
+local FXL = { level = 3, fps = 60, up = 0 }
+
 local SND = {
     click = "rbxasset://sounds/button.wav", sw = "rbxasset://sounds/switch.wav",
     ping = "rbxasset://sounds/electronicpingshort.wav", snap = "rbxasset://sounds/snap.wav",
@@ -162,8 +167,21 @@ end
 local function isMove(i)
     return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch
 end
+local function sweep(row)
+    if FXL.level < 2 or not row.Parent then return end
+    local s = new("Frame", {
+        Size = UDim2.new(0.3, 0, 1, 0), Position = UDim2.fromScale(-0.35, 0), BackgroundColor3 = accent,
+        BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 5,
+    }, row)
+    new("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1),
+        }),
+    }, s)
+    tw(s, 0.42, { Position = UDim2.fromScale(1.05, 0) })
+    task.delay(0.46, function() if s.Parent then s:Destroy() end end)
+end
 
--- ============ gui + безопасный parent ============
 local gui = new("ScreenGui", {
     Name = rname(12), ResetOnSpawn = false, IgnoreGuiInset = true,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999,
@@ -217,12 +235,17 @@ local function makeDrag(handle, target, onTap)
     end)
 end
 
--- ============ уведомления ============
 local notifHolder = new("Frame", {
     Size = UDim2.fromOffset(250, 300), Position = UDim2.new(1, -262, 0, 14), BackgroundTransparency = 1, ZIndex = 60,
 }, gui)
 new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, notifHolder)
 local function notify(text)
+    local kids = notifHolder:GetChildren()
+    if #kids > 6 then
+        for _, k in ipairs(kids) do
+            if k:IsA("Frame") then k:Destroy() break end
+        end
+    end
     local outer = new("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 60 }, notifHolder)
     local f = new("Frame", {
         Size = UDim2.fromScale(1, 1), Position = UDim2.new(1, 60, 0, 0), BackgroundColor3 = BG,
@@ -238,7 +261,12 @@ local function notify(text)
         Text = "[+] " .. text, Font = FONT, TextSize = 11, TextColor3 = TEXT, TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 61,
     }, f)
+    local prog = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2), BorderSizePixel = 0, ZIndex = 61,
+    }, f)
+    bind(prog, "BackgroundColor3")
     tw(f, 0.35, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back)
+    tw(prog, 2.4, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
     sfx(SND.ping, 0.2, 1.4)
     task.delay(2.4, function()
         if f.Parent then
@@ -263,8 +291,28 @@ local function safe(tag, fn, ...)
     return ok, res
 end
 
--- ============ окно ============
 local UI = {}
+FXL.update = function(force)
+    local m = cfg.fxMode
+    local want = FXL.level
+    if m == "Полные" then want = 3
+    elseif m == "Лёгкие" then want = 2
+    elseif m == "Мин" then want = 1
+    else
+        local f = FXL.fps
+        if f < 15 then want = 1 FXL.up = 0
+        elseif f < 24 then want = math.min(want, 2) FXL.up = 0
+        elseif f >= 34 and want < 3 then
+            FXL.up = FXL.up + 1
+            if FXL.up >= 6 then want = want + 1 FXL.up = 0 end
+        else FXL.up = 0 end
+    end
+    if want ~= FXL.level or force then
+        FXL.level = want
+        if UI.applyFx then UI.applyFx() end
+    end
+end
+
 local W, H = 580, 350
 local shell = new("Frame", {
     Size = UDim2.fromOffset(W, H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
@@ -351,7 +399,7 @@ local function setOpen(v)
     end
 end
 
-do -- ===== декор: рамка, фон, дождь, частицы, CRT, шапка, робот-голова =====
+do
 local shellStroke = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, shell)
 bind(shellStroke, "Color")
 UI.strokeGrad = new("UIGradient", {
@@ -538,7 +586,6 @@ local hlineGrad = new("UIGradient", {
 }, hline)
 connect(minBtn.Activated, function() setOpen(false) end)
 
--- плавающая кнопка = голова робота
 local fab = new("TextButton", {
     Size = UDim2.fromOffset(48, 48), Position = UDim2.new(0, 16, 0.5, -24), Text = "", TextColor3 = WHITE,
     Font = FONTB, TextSize = 15, AutoButtonColor = false, BorderSizePixel = 0,
@@ -621,9 +668,20 @@ UI.orb1, UI.orb2, UI.hLines, UI.rainLayer, UI.rain, UI.fxLayer = orb1, orb2, hLi
 UI.parts, UI.scanFx, UI.crt, UI.brackets, UI.RLEN, UI.rch = parts, scanFx, crt, brackets, RLEN, rch
 UI.titleR, UI.titleC, UI.titleGrad, UI.subLabel = titleR, titleC, titleGrad, subLabel
 UI.tgtLabel, UI.pingLabel, UI.fpsLabel, UI.hlineGrad, UI.fabStroke = tgtLabel, pingLabel, fpsLabel, hlineGrad, fabStroke
+
+UI.applyFx = function()
+    local lv = FXL.level
+    rainLayer.Visible = cfg.rain and lv >= 2
+    fxLayer.Visible = cfg.particles and lv >= 2
+    scanFx.Visible = cfg.scanFx and lv >= 2
+    crt.Visible = cfg.scanFx and lv >= 3
+    for i, r in ipairs(rain) do r.l.Visible = lv >= 3 or i % 2 == 0 end
+    for i, p in ipairs(parts) do p.f.Visible = lv >= 3 or i <= 8 end
+end
+UI.applyFx()
 end
 
--- ============ сущности (игроки + боты всегда) ============
+-- ============ сущности ============
 local function sameTeam(plr)
     if plr.Team ~= nil and lp.Team ~= nil then return plr.Team == lp.Team end
     if not plr.Neutral and not lp.Neutral and plr.TeamColor == lp.TeamColor then return true end
@@ -642,7 +700,6 @@ end
 local npcSet = {}
 local entChars = {}
 local ents, entList, entN, entGen = {}, {}, 0, 0
-local camPosC, myPosC, camLookC, toolPosC = Vector3.zero, Vector3.zero, Vector3.new(0, 0, -1), Vector3.zero
 
 local function getParts(char)
     local hum = char:FindFirstChildOfClass("Humanoid")
@@ -795,7 +852,6 @@ local function refreshEnts(camPos, now)
 end
 local function byDist(a, b) return a.dist < b.dist end
 
--- ============ персонаж / мир ============
 local flyVel, flyUp, flyDown, aimHeld = Vector3.zero, false, false, false
 local origStat = setmetatable({}, { __mode = "k" })
 local function stat(hum)
@@ -923,7 +979,6 @@ local function fpsBoost()
     end)
 end
 
--- ============ v17: графика + вращение (движок) ============
 local EXT = {}
 do
 local TINTS = {
@@ -1011,44 +1066,83 @@ EXT.gfxStep = function(now)
     end
 end
 
-local spinCur, spinAcc, spinWas = 0, 0, false
+local spinX, spinY, spinZ, spinCur, spinAcc = 0, 0, 0, 0, 0
+local spinWas, spinPS, spinHrp = false, false, nil
+local TAU = math.pi * 2
 EXT.spinStep = function(hum, hrp, dt, now)
     if not cfg.spin then
         if spinWas then
-            spinWas, spinCur, spinAcc = false, 0, 0
+            spinWas, spinHrp = false, nil
+            spinCur, spinAcc = 0, 0
             hum.AutoRotate = true
+            if spinPS then hum.PlatformStand = false spinPS = false end
+            hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(0, spinY, 0)
+            hrp.AssemblyAngularVelocity = Vector3.zero
         end
         return
     end
-    spinWas = true
-    hum.AutoRotate = false
-    local dir = cfg.spinDir == "Влево" and -1 or 1
-    if cfg.spinDir == "Туда-сюда" then dir = math.sin(now * cfg.spinSwing) >= 0 and 1 or -1 end
-    if cfg.spinRamp then
-        spinCur = spinCur + (cfg.spinSpeed - spinCur) * (1 - math.exp(-dt * 6))
-    else
-        spinCur = cfg.spinSpeed
+    if not spinWas or spinHrp ~= hrp then
+        spinWas, spinHrp = true, hrp
+        local _, y = hrp.CFrame:ToOrientation()
+        spinY, spinX, spinZ, spinCur, spinAcc, spinPS = y, 0, 0, 0, 0, false
     end
-    local deg = spinCur * dt * dir
+    local axis = cfg.spinAxis
+    local tumble = axis ~= "Y (вбок)"
+    hum.AutoRotate = false
+    if tumble ~= spinPS then
+        spinPS = tumble
+        hum.PlatformStand = tumble
+        if not tumble then spinX, spinZ = 0, 0 end
+    end
+
+    local target
+    if cfg.spinDir == "Влево" then target = -cfg.spinSpeed
+    elseif cfg.spinDir == "Туда-сюда" then target = cfg.spinSpeed * math.sin(now * cfg.spinSwing)
+    else target = cfg.spinSpeed end
+    if cfg.spinRamp and cfg.spinDir ~= "Туда-сюда" then
+        spinCur = spinCur + (target - spinCur) * (1 - math.exp(-dt * 6))
+    else
+        spinCur = target
+    end
+    local deg = spinCur * dt
     if cfg.spinMode == "Рывками" then
         spinAcc = spinAcc + deg
-        if math.abs(spinAcc) < cfg.spinStep then return end
-        deg, spinAcc = spinAcc, 0
+        local n = math.floor(math.abs(spinAcc) / cfg.spinStep)
+        if n >= 1 then
+            local sgn = spinAcc >= 0 and 1 or -1
+            deg = n * cfg.spinStep * sgn
+            spinAcc = spinAcc - deg
+        else
+            deg = 0
+        end
     end
     local r = math.rad(deg)
-    local ax = cfg.spinAxis
-    local rot
-    if ax == "X (сальто)" then rot = CFrame.Angles(r, 0, 0)
-    elseif ax == "Z (бочка)" then rot = CFrame.Angles(0, 0, r)
-    elseif ax == "Все оси" then rot = CFrame.Angles(r, r * 0.7, r * 0.4)
-    else rot = CFrame.Angles(0, r, 0) end
-    hrp.CFrame = hrp.CFrame * rot
+    local md = hum.MoveDirection
+    if axis == "X (сальто)" then spinX = (spinX + r) % TAU
+    elseif axis == "Z (бочка)" then spinZ = (spinZ + r) % TAU
+    elseif axis == "Все оси" then
+        spinY = (spinY + r) % TAU
+        spinX = (spinX + r * 0.7) % TAU
+        spinZ = (spinZ + r * 0.4) % TAU
+    else spinY = (spinY + r) % TAU end
+
+    if tumble then
+        if md.Magnitude > 0.1 then
+            if not cfg.fly then hrp.CFrame = hrp.CFrame + md.Unit * hum.WalkSpeed * dt end
+            if axis ~= "Все оси" then
+                local want = math.atan2(-md.X, -md.Z)
+                local d = (want - spinY + math.pi) % TAU - math.pi
+                spinY = (spinY + d * math.min(1, dt * 10)) % TAU
+            end
+        end
+    end
+    hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(0, spinY, 0)
+        * CFrame.Angles(spinX, 0, 0) * CFrame.Angles(0, 0, spinZ)
     hrp.AssemblyAngularVelocity = Vector3.zero
 end
 end
 local function refreshAll() for _, f in ipairs(renderers) do pcall(f) end end
 
--- ============ вкладки + элементы + страницы ============
 do
 local TP = 34
 local sidebar = new("Frame", {
@@ -1122,24 +1216,33 @@ local function addTab(name)
     return page
 end
 
--- ===== элементы =====
 local orderN = 0
 local function nxt() orderN = orderN + 1 return orderN end
 local function addPop(o) new("UIScale", { Name = "pop" }, o) end
 
 local function addSection(page, text)
+    local holder = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, LayoutOrder = nxt(), ZIndex = 2,
+    }, page)
     local l = new("TextLabel", {
         Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Text = "// " .. text, Font = FONTB,
-        TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = nxt(), ZIndex = 2,
-    }, page)
+        TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2,
+    }, holder)
     new("UIPadding", { PaddingLeft = UDim.new(0, 4), PaddingTop = UDim.new(0, 4) }, l)
     bind(l, "TextColor3")
-    addPop(l)
+    local ln = new("Frame", {
+        Size = UDim2.new(1, -4, 0, 1), Position = UDim2.fromOffset(2, 20), BorderSizePixel = 0, ZIndex = 2,
+    }, holder)
+    bind(ln, "BackgroundColor3")
+    new("UIGradient", {
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }),
+    }, ln)
+    addPop(holder)
 end
 local function rowFrame(page, h)
     local r = new("Frame", {
         Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = PANEL, BackgroundTransparency = 0.2,
-        BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2,
+        BorderSizePixel = 0, LayoutOrder = nxt(), ZIndex = 2, ClipsDescendants = true,
     }, page)
     corner(r, 3)
     local st = new("UIStroke", { Thickness = 1, Color = PANEL2, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, r)
@@ -1165,6 +1268,13 @@ end
 
 local function addToggle(page, text, key, cb)
     local r, st = rowFrame(page, 30)
+    local glow = new("Frame", {
+        Size = UDim2.fromScale(0.6, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2,
+    }, r)
+    bind(glow, "BackgroundColor3")
+    new("UIGradient", {
+        Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+    }, glow)
     local strip = new("Frame", {
         Size = UDim2.fromOffset(3, 16), Position = UDim2.new(0, 0, 0.5, -8), BorderSizePixel = 0,
         BackgroundTransparency = 1, ZIndex = 4,
@@ -1191,6 +1301,7 @@ local function addToggle(page, text, key, cb)
             BackgroundColor3 = on and accent or DIM,
         }, Enum.EasingStyle.Back)
         tw(strip, 0.18, { BackgroundTransparency = on and 0 or 1 })
+        tw(glow, 0.18, { BackgroundTransparency = on and 0.82 or 1 })
         lab.TextColor3 = on and TEXT or DIM
     end
     renderers[#renderers + 1] = render
@@ -1199,6 +1310,7 @@ local function addToggle(page, text, key, cb)
         cfg[key] = not cfg[key]
         render()
         flash(st)
+        sweep(r)
         sfx(SND.sw, 0.4, cfg[key] and 1.25 or 0.85)
         if cb then pcall(cb, cfg[key]) end
         notify(text .. ": " .. (cfg[key] and "ON" or "OFF"))
@@ -1206,8 +1318,9 @@ local function addToggle(page, text, key, cb)
     render()
 end
 
-local function addSlider(page, text, key, min, max, step, suffix, cb)
+local function addSlider(page, text, key, min, max, step, suffix, cb, curve)
     step = step or 1
+    curve = curve or 1
     local r = rowFrame(page, 40)
     rowLabel(r, text, 90, 20)
     local chipF = new("Frame", {
@@ -1234,7 +1347,8 @@ local function addSlider(page, text, key, min, max, step, suffix, cb)
     local ts = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, thumb)
     bind(ts, "Color")
     local function refresh()
-        local p = (cfg[key] - min) / (max - min)
+        local p = math.clamp((cfg[key] - min) / (max - min), 0, 1)
+        if curve ~= 1 then p = p ^ (1 / curve) end
         fill.Size = UDim2.fromScale(p, 1)
         thumb.Position = UDim2.fromScale(p, 0.5)
         val.Text = tostring(cfg[key]) .. (suffix or "")
@@ -1242,7 +1356,7 @@ local function addSlider(page, text, key, min, max, step, suffix, cb)
     local dragging, curInput, lastV = false, nil, nil
     local function setX(x)
         local rel = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
-        local v = min + (max - min) * rel
+        local v = min + (max - min) * (rel ^ curve)
         cfg[key] = math.clamp(math.floor(v / step + 0.5) * step, min, max)
         if cfg[key] ~= lastV then
             lastV = cfg[key]
@@ -1295,6 +1409,7 @@ local function addCycle(page, text, key, options, cb)
         cfg[key] = options[idx % #options + 1]
         chipT.Text = "< " .. cfg[key] .. " >"
         flash(st)
+        sweep(r)
         sfx(SND.click, 0.3, 1.1)
         if cb then pcall(cb, cfg[key]) end
     end)
@@ -1304,7 +1419,7 @@ local function addButton(page, text, cb, danger)
     local b = new("TextButton", {
         Size = UDim2.new(1, 0, 0, 28), Text = "[ " .. text .. " ]", Font = FONTB, TextSize = 12,
         AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = danger and C(200, 30, 50) or WHITE,
-        TextColor3 = danger and WHITE or BG, LayoutOrder = nxt(), ZIndex = 3,
+        TextColor3 = danger and WHITE or BG, LayoutOrder = nxt(), ZIndex = 3, ClipsDescendants = true,
     }, page)
     corner(b, 3)
     addPop(b)
@@ -1316,6 +1431,7 @@ local function addButton(page, text, cb, danger)
     connect(b.Activated, function()
         b.BackgroundTransparency = 0.5
         tw(b, 0.3, { BackgroundTransparency = 0 })
+        sweep(b)
         sfx(SND.sw, 0.4, 1)
         pcall(cb)
     end)
@@ -1329,7 +1445,6 @@ local function addInfo(page, text, h)
     addPop(l)
 end
 
--- ===== страницы =====
 local aimPage = addTab("Прицел")
 local espPage = addTab("Визуал")
 local plrPage = addTab("Игрок")
@@ -1344,8 +1459,13 @@ addCycle(aimPage, "Центр прицела", "aimCenter", OPT.center)
 addCycle(aimPage, "Часть тела", "aimPart", OPT.part)
 addCycle(aimPage, "Приоритет", "aimPriority", OPT.prio)
 addCycle(aimPage, "Активация", "aimTrigger", OPT.trig)
+addSection(aimPage, "СТЕНЫ (правило для каждого метода)")
+addToggle(aimPage, "Мышь: не целиться сквозь стены", "mouseWall")
+addToggle(aimPage, "Камера: наводить сквозь стены", "camThrough")
+addToggle(aimPage, "Тихий аим: проверка стен", "aimWall")
 addSection(aimPage, "PRECISION")
-addSlider(aimPage, "Радиус FOV", "fov", 40, 700, 5, "px")
+addSlider(aimPage, "Радиус FOV", "fov", 1, 700, 1, "px", nil, 2)
+addSlider(aimPage, "Толщина круга FOV", "fovThick", 0.5, 4, 0.5, "px")
 addSlider(aimPage, "Шанс попадания", "hitChance", 10, 100, 5, "%")
 addSlider(aimPage, "Плавность", "smooth", 1, 20, 1, "")
 addSlider(aimPage, "Упреждение", "predict", 0, 30, 1, "")
@@ -1358,14 +1478,16 @@ addToggle(aimPage, "Спуф ремоутов (FireServer)", "remoteSpoof")
 addSection(aimPage, "ПОПАДАНИЕ")
 addToggle(aimPage, "Пули в цель во всех режимах", "bulletFix")
 addToggle(aimPage, "Резкий доворот при стрельбе", "fireSnap")
-addSection(aimPage, "CHECKS")
+addSection(aimPage, "CHECKS / HUD")
 addToggle(aimPage, "Не целиться в своих", "aimTeam")
-addToggle(aimPage, "Проверка стен (выкл = сквозь)", "aimWall")
 addToggle(aimPage, "Залипание на цели", "sticky")
 addToggle(aimPage, "Пропускать с щитом", "skipFF")
 addToggle(aimPage, "Круг FOV", "showFov")
 addToggle(aimPage, "Маркер цели", "showLock")
-addInfo(aimPage, "Аим и ESP видят и игроков, и ботов. «Часть тела» теперь точная: Голова бьёт в голову, Торс в торс. Для стрельбы сквозь стены: «Проверка стен» выкл + «Пули в цель во всех режимах» вкл. Поправку по высоте, упреждение и дрожь держи на 0, иначе точка уезжает от выбранной части.", 78)
+addToggle(aimPage, "Линия к цели", "lockLine")
+addToggle(aimPage, "Карточка цели (имя / HP)", "targetHud")
+addToggle(aimPage, "Перекрестие", "crosshair")
+addInfo(aimPage, "Мышь: цель за стеной игнорируется. Камера: ведёт к выбранной части тела и сквозь стены. У тихого аима своё правило. Части: Голова, Торс, Ноги, Случайно, Авто. Поправку по высоте, упреждение и дрожь держи на 0, иначе точка уезжает от выбранной части. Радиус FOV: у минимума ползунок точнее.", 78)
 
 addSection(espPage, "ESP (игроки + боты)")
 addToggle(espPage, "Включить ESP", "esp")
@@ -1422,7 +1544,6 @@ addSection(fightPage, "HITBOX")
 addToggle(fightPage, "Увеличить хитбоксы", "hitbox")
 addSlider(fightPage, "Размер хитбокса", "hitSize", 2, 25, 1, "")
 
--- ===== РАЗНОЕ =====
 addSection(miscPage, "ГРАФИКА (в игре)")
 addToggle(miscPage, "Включить свою графику", "gfx")
 addCycle(miscPage, "Пресет", "gfxPreset", OPT.gfxPreset, function(v)
@@ -1457,21 +1578,22 @@ addToggle(miscPage, "Крутиться", "spin")
 addSlider(miscPage, "Скорость", "spinSpeed", 30, 5000, 10, "°/с")
 addCycle(miscPage, "Ось", "spinAxis", OPT.spinAxis)
 addCycle(miscPage, "Направление", "spinDir", OPT.spinDir)
-addSlider(miscPage, "Период туда-сюда", "spinSwing", 1, 10, 1, "")
+addSlider(miscPage, "Частота туда-сюда", "spinSwing", 1, 10, 1, "")
 addCycle(miscPage, "Режим", "spinMode", OPT.spinMode)
 addSlider(miscPage, "Шаг рывка", "spinStep", 15, 180, 5, "°")
 addToggle(miscPage, "Плавный разгон", "spinRamp")
-addInfo(miscPage, "Графика конфликтует с «Яркий свет» (оба пишут в Lighting) — пока включена своя графика, яркий свет не работает. Пресет сам включает графику, дальше можно подкрутить ползунки.", 56)
+addInfo(miscPage, "Сальто, бочка и все оси: персонаж встаёт в PlatformStand, ходьба досчитывается сама. После выключения он снова встаёт ровно. Графика конфликтует с «Яркий свет» (оба пишут в Lighting): пока включена своя графика, яркий свет не работает.", 70)
 
 addSection(setPage, "INTERFACE")
 addCycle(setPage, "Тема", "theme", themeNames, function(v) setAccent(THEMES[v]) end)
 addSlider(setPage, "Размер меню", "uiScale", 50, 140, 5, "%", function()
     if isOpen then uiScale.Scale = baseScale * (cfg.uiScale / 100) end
 end)
+addCycle(setPage, "Эффекты (нагрузка)", "fxMode", OPT.fxMode, function() FXL.update(true) end)
 addToggle(setPage, "Звуки интерфейса", "sound")
-addToggle(setPage, "Матричный дождь", "rain", function(on) UI.rainLayer.Visible = on end)
-addToggle(setPage, "Скан-линия и CRT", "scanFx", function(on) UI.scanFx.Visible = on UI.crt.Visible = on end)
-addToggle(setPage, "Частицы на фоне", "particles", function(on) UI.fxLayer.Visible = on end)
+addToggle(setPage, "Матричный дождь", "rain", function() UI.applyFx() end)
+addToggle(setPage, "Скан-линия и CRT", "scanFx", function() UI.applyFx() end)
+addToggle(setPage, "Частицы на фоне", "particles", function() UI.applyFx() end)
 addSection(setPage, "SYSTEM")
 addToggle(setPage, "Анти-АФК", "antiAfk")
 addToggle(setPage, "Анти-кик (клиентский)", "antiKick")
@@ -1486,12 +1608,24 @@ addButton(setPage, "Перезайти на сервер", function()
         end
     end)
 end)
-addInfo(setPage, "Голова робота — открыть/закрыть меню (её можно таскать). ПК: RightShift или L. Активация «Кнопка» — экранная кнопка ЦЕЛЬ.", 44)
+addInfo(setPage, "Голова робота — открыть/закрыть меню (её можно таскать). ПК: RightShift или L. Активация «Кнопка» — экранная кнопка ЦЕЛЬ. «Эффекты: Авто» сам упрощает анимации, когда FPS падает; на слабом телефоне ставь «Лёгкие» или «Мин».", 56)
 addButton(setPage, "Выгрузить скрипт", function() if env.LeoHubUnload then env.LeoHubUnload() end end, true)
+
+do
+    local statBox = new("TextLabel", {
+        Size = UDim2.new(1, -8, 0, 62), Position = UDim2.fromOffset(8, 6 * TP + 10),
+        BackgroundColor3 = PANEL, BackgroundTransparency = 0.3, BorderSizePixel = 0, RichText = true, Text = "",
+        Font = FONT, TextSize = 10, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 3,
+    }, sidebar)
+    corner(statBox, 3)
+    new("UIStroke", { Thickness = 1, Color = PANEL2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, statBox)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingTop = UDim.new(0, 6) }, statBox)
+    UI.status = statBox
+end
 selectTab("Прицел", true)
 end
 
--- экранные кнопки (телефон)
 local function holdBtn(text, y, setter)
     local b = new("TextButton", {
         Size = UDim2.fromOffset(60, 52), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, y),
@@ -1514,7 +1648,6 @@ connect(UIS.InputBegan, function(i, gpe)
     if i.KeyCode == Enum.KeyCode.RightShift or i.KeyCode == Enum.KeyCode.L then setOpen(not isOpen) end
 end)
 
--- ============ 2D-слой (линии, FOV-круг) ============
 local espLayer = new("Frame", { Size = UDim2.fromScale(1, 1), Position = UDim2.new(), BackgroundTransparency = 1, ZIndex = 1 }, gui)
 local eo = { x = 0, y = 0 }
 local guiInsetC = Vector2.zero
@@ -1549,7 +1682,7 @@ local fovCircle = new("Frame", {
 }, espLayer)
 new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, fovCircle)
 local fovStroke = new("UIStroke", {
-    Thickness = 2, Transparency = 0.3, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    Thickness = cfg.fovThick, Transparency = 0.45, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 }, fovCircle)
 local fovGrad = new("UIGradient", {
     Color = ColorSequence.new({
@@ -1580,7 +1713,85 @@ new("Frame", {
 }, lockBB)
 end
 
--- ============ BILLBOARD ESP ============
+UI.lockLine = new("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C_LOCK, BackgroundTransparency = 0.5,
+    BorderSizePixel = 0, Visible = false, ZIndex = 2,
+}, espLayer)
+
+do
+local cross = new("Frame", {
+    Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1, Visible = false, ZIndex = 3,
+}, espLayer)
+local pieces = {}
+local defs = {
+    { Vector2.new(0, 0.5), UDim2.fromScale(0, 0.5), UDim2.fromOffset(12, 2) },
+    { Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5), UDim2.fromOffset(12, 2) },
+    { Vector2.new(0.5, 0), UDim2.fromScale(0.5, 0), UDim2.fromOffset(2, 12) },
+    { Vector2.new(0.5, 1), UDim2.fromScale(0.5, 1), UDim2.fromOffset(2, 12) },
+}
+for _, d in ipairs(defs) do
+    local p = new("Frame", {
+        AnchorPoint = d[1], Position = d[2], Size = d[3], BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3,
+    }, cross)
+    new("UIStroke", { Thickness = 1, Color = BLACK, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, p)
+    pieces[#pieces + 1] = p
+end
+pieces[#pieces + 1] = new("Frame", {
+    Size = UDim2.fromOffset(2, 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3,
+}, cross)
+local lastLocked = nil
+UI.crossUpdate = function(pos, locked, now)
+    local on = cfg.crosshair
+    if cross.Visible ~= on then cross.Visible = on end
+    if not on then return end
+    cross.Position = pos
+    cross.Rotation = locked and (now * 220) % 360 or 0
+    if lastLocked ~= locked then
+        lastLocked = locked
+        local col = locked and C_LOCK or WHITE
+        for _, p in ipairs(pieces) do p.BackgroundColor3 = col end
+    end
+end
+end
+
+do
+local card = new("Frame", {
+    Size = UDim2.fromOffset(190, 36), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52),
+    BackgroundColor3 = BG, BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false, ZIndex = 12,
+}, gui)
+corner(card, 4)
+local cst = new("UIStroke", { Thickness = 1.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, card)
+bind(cst, "Color")
+local nameL = new("TextLabel", {
+    Size = UDim2.fromOffset(124, 14), Position = UDim2.fromOffset(8, 3), BackgroundTransparency = 1, Font = FONTB,
+    TextSize = 11, TextColor3 = TEXT, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+    Text = "", ZIndex = 13,
+}, card)
+local distL = new("TextLabel", {
+    Size = UDim2.fromOffset(52, 14), Position = UDim2.fromOffset(132, 3), BackgroundTransparency = 1, Font = FONT,
+    TextSize = 10, TextColor3 = DIM, TextXAlignment = Enum.TextXAlignment.Right, Text = "", ZIndex = 13,
+}, card)
+local hpBack = new("Frame", {
+    Size = UDim2.fromOffset(174, 6), Position = UDim2.fromOffset(8, 22), BackgroundColor3 = OFF, BorderSizePixel = 0, ZIndex = 13,
+}, card)
+local hpFill = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 14 }, hpBack)
+local shown = 1
+UI.hudUpdate = function(e)
+    local on = cfg.targetHud and e ~= nil
+    if card.Visible ~= on then card.Visible = on end
+    if not on then return end
+    local hp, mhp = hpOf(e)
+    local p = math.clamp(hp / mhp, 0, 1)
+    shown = shown + (p - shown) * 0.25
+    setText(nameL, (e.bot and "[БОТ] " or "") .. e.name .. " " .. math.floor(hp) .. "hp")
+    setText(distL, math.floor(e.dist) .. " м")
+    hpFill.Size = UDim2.fromScale(shown, 1)
+    hpFill.BackgroundColor3 = C(255, 60, 60):Lerp(C(80, 255, 120), shown)
+end
+end
+
 local function makeEsp(e)
     local o = { hp = 1, toolT = 0, tool = "", yt = e.yt, yb = e.yb, ar = e.ar }
     o.bb = new("BillboardGui", {
@@ -1768,7 +1979,6 @@ local function drawEsp(e, cam, vp, lockKey, now)
     end
 end
 
--- ============ радар ============
 local updateRadar
 do
 local RAD = 60
@@ -1779,6 +1989,27 @@ local radar = new("Frame", {
 corner(radar, RAD)
 local radarStroke = new("UIStroke", { Thickness = 1.5, Transparency = 0.2 }, radar)
 bind(radarStroke, "Color")
+local ring = new("Frame", {
+    Size = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 8,
+}, radar)
+corner(ring, 999)
+local ringSt = new("UIStroke", { Thickness = 1, Transparency = 0.75 }, ring)
+bind(ringSt, "Color")
+local sweepC = new("Frame", {
+    Size = UDim2.fromOffset(RAD * 2, RAD * 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 8,
+}, radar)
+local sweepLine = new("Frame", {
+    Size = UDim2.new(0, 2, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0),
+    BorderSizePixel = 0, ZIndex = 8,
+}, sweepC)
+bind(sweepLine, "BackgroundColor3")
+new("UIGradient", {
+    Rotation = 90,
+    Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.85), NumberSequenceKeypoint.new(1, 0.2) }),
+}, sweepLine)
+UI.radar, UI.radarSweep = radar, sweepC
 local radarMe = new("Frame", {
     Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
     BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 9,
@@ -1818,11 +2049,11 @@ updateRadar = function(cam, lockKey)
 end
 end
 
--- ============ аимбот ============
 local silentTarget, silentPos, silentEnt, stickyKey = nil, nil, nil, nil
 local silentFn = nil
 local silentScrC = Vector2.zero
 local trigHeld, hooked = true, false
+local aimThrough = false
 local getPing
 
 do
@@ -1849,8 +2080,17 @@ local function triggerHeld()
     if t == "Кнопка" then return aimHeld end
     return true
 end
+local function activeDriver()
+    local m = cfg.aimMethod
+    if mousemoverel then
+        local locked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
+        if m == "Мышь" or (locked and m ~= "Тихий") then return "mouse" end
+    end
+    if m == "Тихий" and hooked then return "silent" end
+    return "cam"
+end
 local function visible(e, cam, part, now)
-    if now - e.vT < 0.1 then return e.vis end
+    if now - e.vT < 0.07 then return e.vis end
     local origin = cam.CFrame.Position
     local ignore = { e.char }
     if lp.Character then table.insert(ignore, lp.Character) end
@@ -1878,12 +2118,33 @@ local function torsoOf(e)
     if t and t:IsA("BasePart") then return t end
     return e.hrp
 end
+local function limb(e, a, b)
+    local c = e.char
+    local p = c:FindFirstChild(a) or (b and c:FindFirstChild(b))
+    if p and p:IsA("BasePart") then return p end
+    return nil
+end
+local function legOf(e)
+    return limb(e, "RightUpperLeg", "Right Leg") or limb(e, "LeftUpperLeg", "Left Leg") or torsoOf(e)
+end
 local function pickPart(e, cam, center)
     local m = cfg.aimPart
     local head = e.head
     local torso = torsoOf(e)
     if m == "Голова" then return head or torso end
     if m == "Торс" then return torso end
+    if m == "Ноги" then return legOf(e) end
+    if m == "Случайно" then
+        local now = os.clock()
+        if not e.rndPart or not e.rndPart.Parent or now - (e.rndT or 0) > 0.8 then
+            e.rndT = now
+            local r = math.random(1, 3)
+            local p
+            if r == 1 then p = head elseif r == 2 then p = torso else p = legOf(e) end
+            e.rndPart = p or torso
+        end
+        return e.rndPart
+    end
     if head then
         local a = cam:WorldToViewportPoint(head.Position)
         local b = cam:WorldToViewportPoint(torso.Position)
@@ -1920,7 +2181,7 @@ local function aimPos(e, part, now)
     if cfg.aimOffY ~= 0 then pos = pos + Vector3.new(0, cfg.aimOffY * 0.1, 0) end
     return pos
 end
-local function getTarget(cam, center, now)
+local function getTarget(cam, center, now, needWall)
     local bestE, bestPart, bestPos, bestVal = nil, nil, nil, math.huge
     for i = 1, entN do
         local e = entList[i]
@@ -1940,8 +2201,8 @@ local function getTarget(cam, center, now)
                             if cfg.aimPriority == "Ближайший" then val = dist
                             elseif cfg.aimPriority == "Мало HP" then val = hp end
                             if isSticky then val = val - 1e6 end
-                            if val < bestVal and (not cfg.aimWall or visible(e, cam, part, now)) then
-                                bestE, bestPart, bestPos, bestVal = e, part, pos, val
+                            if val < bestVal and (not needWall or visible(e, cam, part, now)) then
+                                bestVal, bestE, bestPart, bestPos = val, e, part, pos
                             end
                         end
                     end
@@ -1949,618 +2210,389 @@ local function getTarget(cam, center, now)
             end
         end
     end
+    if bestE then stickyKey = bestE.key end
     return bestE, bestPart, bestPos
 end
-local function firing()
-    if not cfg.fireSnap then return false end
-    if isTouch then return true end
-    return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+
+local camAng = Vector2.zero
+local function smoothAngle(cur, want, alpha)
+    local d = want - cur
+    if d > math.pi then d = d - math.pi * 2 elseif d < -math.pi then d = d + math.pi * 2 end
+    return cur + d * alpha
 end
-local function camAim(cam, pos, dt, now)
-    local camPos = cam.CFrame.Position
-    local cur = aimCF and (CFrame.new(camPos) * (aimCF - aimCF.Position)) or cam.CFrame
+
+local function aimStep(cam, now)
+    local center = cam.ViewportSize / 2
+    local driver = activeDriver()
+    local trig = triggerHeld()
+
+    if not cfg.aim or not trig then
+        silentTarget, silentPos, silentEnt, silentFn = nil, nil, nil, nil
+        aimThrough = false
+        return nil
+    end
+
+    local needWall
+    if driver == "mouse" then
+        needWall = cfg.mouseWall
+    elseif driver == "silent" then
+        needWall = cfg.aimWall
+    else
+        needWall = not cfg.camThrough
+    end
+
+    local e, part, pos = getTarget(cam, center, now, needWall)
+    if not e then
+        silentTarget, silentPos, silentEnt, silentFn = nil, nil, nil, nil
+        return nil
+    end
+
+    if math.random() * 100 > cfg.hitChance then
+        silentTarget, silentPos, silentEnt, silentFn = nil, nil, nil, nil
+        return e
+    end
+
     if cfg.humanize > 0 then
-        local d = (pos - camPos).Magnitude
-        local k = cfg.humanize * 0.004 * d
-        pos = pos + Vector3.new(math.noise(now * 2.1, 1, 0), math.noise(now * 1.7, 2, 0), math.noise(now * 2.4, 3, 0)) * k
+        local s = cfg.humanize * 0.01
+        pos = pos + Vector3.new((math.random() - 0.5) * s, (math.random() - 0.5) * s, (math.random() - 0.5) * s)
     end
-    local alpha = 1
-    if cfg.smooth > 1 and not firing() then alpha = 1 - math.exp(-dt * (40 / cfg.smooth)) end
-    local nw = cur:Lerp(CFrame.lookAt(camPos, pos), alpha)
-    aimCF = nw
-    cam.CFrame = nw
+
+    silentTarget, silentPos, silentEnt = e.key, pos, e
+
+    if driver == "cam" then
+        local camCF = cam.CFrame
+        local wantCF = CFrame.new(camCF.Position, pos)
+        local alpha = math.clamp(1 / math.max(cfg.smooth, 1), 0.02, 1)
+        cam.CFrame = camCF:Lerp(wantCF, alpha)
+    elseif driver == "mouse" then
+        local sp2 = cam:WorldToViewportPoint(pos)
+        if sp2.Z > 0 then
+            local mpos = UIS:GetMouseLocation()
+            local dx = sp2.X - mpos.X
+            local dy = sp2.Y - mpos.Y
+            local alpha = math.clamp(1 / math.max(cfg.smooth, 1), 0.05, 1)
+            pcall(mousemoverel, dx * alpha, dy * alpha)
+        end
+    elseif driver == "silent" then
+        aimThrough = not cfg.aimWall
+    end
+
+    return e
 end
-local mAccX, mAccY = 0, 0
-local function mouseAim(cam, pos, center)
-    local s = cam:WorldToViewportPoint(pos)
-    local k = math.clamp(1 / cfg.smooth, 0.05, 1)
-    if firing() then k = math.max(k, 0.8) end
-    mAccX = mAccX + (s.X - center.X) * k
-    mAccY = mAccY + (s.Y - center.Y) * k
-    local ix = mAccX >= 0 and math.floor(mAccX) or math.ceil(mAccX)
-    local iy = mAccY >= 0 and math.floor(mAccY) or math.ceil(mAccY)
-    if ix ~= 0 or iy ~= 0 then
-        mousemoverel(ix, iy)
-        mAccX, mAccY = mAccX - ix, mAccY - iy
-    end
-end
 
-local lastSort, espWasOn = 0, false
-local function frameStep(dt)
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local now = os.clock()
-    calcOffset(now)
-    local camPos = cam.CFrame.Position
-    camPosC, camLookC = camPos, cam.CFrame.LookVector
-    local myChar = lp.Character
-    local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    if myHrp then myPosC = myHrp.Position end
-    local myTool = myChar and myChar:FindFirstChildOfClass("Tool")
-    local th = myTool and (myTool:FindFirstChild("Handle") or myTool:FindFirstChildWhichIsA("BasePart"))
-    toolPosC = th and th.Position or myPosC
-
-    refreshEnts(camPos, now)
-    if now - lastSort > 0.25 then
-        lastSort = now
-        table.sort(entList, byDist)
-        for i = 1, entN do entList[i].rank = i end
-    end
-    if cfg.fovOn then cam.FieldOfView = cfg.fovVal end
-
+local function updateAimVisuals(cam, lockEnt, lockPos, now)
     local vp = cam.ViewportSize
-    local c = aimCenter(cam)
-    local showFov = cfg.aim and cfg.showFov
-    fovCircle.Visible = showFov
-    fovDot.Visible = showFov
+    fovCircle.Visible = cfg.showFov and cfg.aim
+    if fovCircle.Visible then
+        local d = cfg.fov * 2
+        sp(fovCircle, "Size", UDim2.fromOffset(d, d))
+        sp(fovStroke, "Thickness", cfg.fovThick)
+        fovCircle.Position = UDim2.fromScale(0.5, 0.5)
+    end
+    fovDot.Visible = false
 
-    local lpos = espLayer.AbsolutePosition
-    local mouseMode = cfg.aimCenter == "Мышь" and not isTouch
-        and UIS.MouseBehavior == Enum.MouseBehavior.Default
-    local centerL = mouseMode
-        and Vector2.new(c.X - lpos.X, c.Y - lpos.Y)
-        or (espLayer.AbsoluteSize / 2)
-    if showFov then
-        local pos = mouseMode
-            and UDim2.fromOffset(round(centerL.X), round(centerL.Y))
-            or UDim2.fromScale(0.5, 0.5)
-        fovCircle.Position = pos
-        fovDot.Position = pos
-        local d = round(cfg.fov * 2)
-        if fovCircle.Size.X.Offset ~= d then fovCircle.Size = UDim2.fromOffset(d, d) end
+    if lockEnt and cfg.showLock and lockEnt.hrp and lockEnt.hrp.Parent then
+        lockBB.Enabled = true
+        lockBB.Adornee = lockEnt.head or lockEnt.hrp
+    else
+        lockBB.Enabled = false
     end
 
-    silentTarget, silentPos, silentEnt, silentFn = nil, nil, nil, nil
-    trigHeld = triggerHeld()
-    local aimedCam = false
-    if cfg.aim then
-        local ok, e, part, pos = pcall(getTarget, cam, c, now)
-        if ok and e then
-            silentTarget, silentPos, silentEnt = part, pos, e
-            silentFn = function()
-                if part.Parent and e.hrp.Parent then return aimPos(e, part, os.clock()) end
-                return pos
-            end
-            stickyKey = e.key
-            local ssp = cam:WorldToViewportPoint(pos)
-            silentScrC = Vector2.new(ssp.X, ssp.Y)
-            if trigHeld then
-                local m = cfg.aimMethod
-                local locked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
-                if mousemoverel and (m == "Мышь" or (locked and m ~= "Тихий")) then
-                    pcall(mouseAim, cam, pos, c)
-                elseif m == "Камера" or m == "Камера+Тихий" or m == "Мышь" or (m == "Тихий" and not hooked) then
-                    camAim(cam, pos, dt, now)
-                    aimedCam = true
-                end
+    local ll = UI.lockLine
+    if cfg.lockLine and lockEnt and lockPos then
+        local a = cam:WorldToViewportPoint(lockPos)
+        if a.Z > 0 then
+            local sx, sy = vp.X / 2, vp.Y / 2
+            local dist = math.sqrt((a.X - sx) ^ 2 + (a.Y - sy) ^ 2)
+            if dist > 2 then
+                ll.Visible = true
+                setLine(ll, Vector2.new(sx, sy), Vector2.new(a.X, a.Y), 1)
+            else
+                ll.Visible = false
             end
         else
-            stickyKey = nil
+            ll.Visible = false
         end
     else
-        stickyKey = nil
+        ll.Visible = false
     end
-    if not aimedCam then aimCF = nil end
-    fovStroke.Transparency = silentTarget and 0.05 or 0.3
-    fovGrad.Rotation = (now * 140) % 360
-    fovDot.BackgroundColor3 = Color3.fromHSV((now * 0.5) % 1, 1, 1)
 
-    local lockOn = silentTarget ~= nil and cfg.showLock and silentEnt ~= nil
-    if lockOn then
-        local hd = silentEnt.head
-        if hd and hd.Parent then
-            sp(lockBB, "Adornee", hd)
-            sp(lockBB, "StudsOffsetWorldSpace", Vector3.zero)
+    if UI.crossUpdate then
+        UI.crossUpdate(UDim2.fromScale(0.5, 0.5), lockEnt ~= nil, now)
+    end
+
+    if UI.hudUpdate then UI.hudUpdate(lockEnt) end
+end
+
+-- ============ main loop ============
+local fpsFrames, fpsT, fpsShown = 0, 0, 60
+local statusT = 0
+local now_clock = os.clock()
+
+local function updateFps(dt)
+    fpsFrames = fpsFrames + 1
+    if now_clock - fpsT >= 0.5 then
+        fpsShown = round(fpsFrames / (now_clock - fpsT))
+        fpsFrames, fpsT = 0, now_clock
+        FXL.fps = fpsShown
+        FXL.update(false)
+    end
+end
+
+local function updateFx(now, dt)
+    if UI.rain and cfg.rain then
+        for i, r in ipairs(UI.rain) do
+            local y = r.y + r.v * dt
+            if y > H then
+                y = -UI.RLEN * 12
+                r.v = math.random(35, 110)
+                r.x = (i - 1) * (W / #UI.rain) + 3
+            end
+            r.y = y
+            r.l.Position = UDim2.fromOffset(r.x, y)
+            if math.random() < 0.05 then
+                local k = math.random(1, #r.cs)
+                r.cs[k] = UI.rch()
+                r.l.Text = table.concat(r.cs, "\n")
+            end
+        end
+    end
+    if UI.parts and cfg.particles then
+        for i, p in ipairs(UI.parts) do
+            p.y = p.y - p.v * dt
+            if p.y < -10 then p.y = H + 10; p.x = math.random(0, W) end
+            p.f.Position = UDim2.fromOffset(p.x, p.y)
+        end
+    end
+    if UI.scanFx and cfg.scanFx then
+        local sy = UI.scanFx.Position.Y.Offset + 400 * dt
+        if sy > H then sy = -50 end
+        UI.scanFx.Position = UDim2.fromOffset(0, sy)
+    end
+    EXT.gfxStep(now)
+    if cfg.fullbright and not lightOrig then
+        fullbrightStep(true)
+    elseif not cfg.fullbright and lightOrig then
+        fullbrightStep(false)
+    end
+    hitboxStep()
+    for i = #renderers, 1, -1 do
+        local f = renderers[i]
+        local ok = pcall(f)
+        if not ok then table.remove(renderers, i) end
+    end
+    for i = #accentObjs, 1, -1 do
+        local b = accentObjs[i]
+        if b[1].Parent then b[1][b[2]] = accent else table.remove(accentObjs, i) end
+    end
+end
+
+local function moveStep(dt)
+    local char = lp.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not (char and hum and hrp and hum.Health > 0) then return end
+
+    if cfg.speedOn then
+        if cfg.speedMode == "CFrame" then
+            local md = hum.MoveDirection
+            if md.Magnitude > 0.1 and not cfg.fly then
+                hrp.CFrame = hrp.CFrame + md.Unit * cfg.speed * dt
+            end
         else
-            sp(lockBB, "Adornee", silentEnt.hrp)
-            sp(lockBB, "StudsOffsetWorldSpace", Vector3.new(0, math.max(silentEnt.yt - 0.6, 1.5), 0))
+            hum.WalkSpeed = cfg.speed
         end
+    elseif not cfg.fly then
+        local s = origStat[hum]
+        if s and hum.WalkSpeed ~= s.ws then hum.WalkSpeed = s.ws end
     end
-    sp(lockBB, "Enabled", lockOn)
+    if cfg.jumpOn then hum.JumpPower = cfg.jump end
+    if cfg.infjump then hum.JumpPower = 1e5 end
+    if cfg.bhop and UIS:IsKeyDown(Enum.KeyCode.Space) then hum.Jump = true end
 
-    local lockKey = silentEnt and silentEnt.key or nil
-    if cfg.esp then
-        espWasOn = true
-        for i = 1, entN do safe("esp", drawEsp, entList[i], cam, vp, lockKey, now) end
-    elseif espWasOn then
-        espWasOn = false
-        for _, o in pairs(espObjs) do hideEsp(o) end
+    if cfg.noclip then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+        end
     end
-    updateRadar(cam, lockKey)
-end
-RunService:BindToRenderStep(RS_NAME, Enum.RenderPriority.Last.Value, function(dt)
-    safe("кадр", frameStep, dt)
-end)
-end
 
--- ============ тихий аим + пули в цель + анти-кик ============
-do
-local wrap = newcclosure or function(f) return f end
-local mouse = lp:GetMouse()
-local function curPos()
-    if silentFn then
-        local ok, p = pcall(silentFn)
-        if ok and p then return p end
+    if cfg.fly then
+        local camCF = workspace.CurrentCamera.CFrame
+        local move = Vector3.zero
+        if UIS:IsKeyDown(Enum.KeyCode.W) then move += camCF.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then move -= camCF.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then move -= camCF.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then move += camCF.RightVector end
+        if flyUp then move += Vector3.new(0, 1, 0) end
+        if flyDown then move -= Vector3.new(0, 1, 0) end
+        if move.Magnitude > 0.1 then
+            flyVel = flyVel:Lerp(move.Unit * cfg.flySpeed, 0.25)
+        else
+            flyVel = flyVel:Lerp(Vector3.zero, 0.15)
+        end
+        hum.PlatformStand = true
+        hrp.Velocity = flyVel
+        hrp.CFrame = hrp.CFrame + flyVel * dt
+    elseif hum.PlatformStand and not cfg.spin then
+        hum.PlatformStand = false
     end
-    return silentPos
-end
-local function nearShooter(origin)
-    return (origin - camPosC).Magnitude < 200 or (origin - myPosC).Magnitude < 200 or (origin - toolPosC).Magnitude < 200
-end
-local function bulletRay(origin, dir)
-    if dir.Magnitude < 5 then return false end
-    if dir.Unit:Dot(camLookC) < 0.55 then return false end
-    return nearShooter(origin)
-end
-local function entOf(inst)
-    local p, g = inst, 0
-    while p and p ~= workspace and g < 14 do
-        if entChars[p] then return true end
-        p = p.Parent
-        g = g + 1
+
+    if cfg.gravOn then
+        workspace.Gravity = cfg.grav
+        gravApplied = true
+    elseif gravApplied then
+        workspace.Gravity = origGrav
+        gravApplied = false
     end
-    return false
-end
-local function nearEnt(v)
-    for i = 1, entN do
-        local e = entList[i]
-        if e.hrp.Parent and (v - e.hrp.Position).Magnitude < 10 then return true end
+
+    if cfg.fovOn and workspace.CurrentCamera then
+        workspace.CurrentCamera.FieldOfView = cfg.fovVal
+    elseif workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView ~= 70 and not cfg.fovOn then
+        workspace.CurrentCamera.FieldOfView = 70
     end
-    return false
-end
-local rollT, rollOk = 0, true
-local function roll()
-    local t = os.clock()
-    if t - rollT > 0.25 then
-        rollT = t
-        rollOk = math.random(1, 100) <= cfg.hitChance
-    end
-    return rollOk
-end
-local function baseOn()
-    return alive and cfg.aim and silentPos ~= nil and trigHeld
-end
-local function silentOn()
-    if not baseOn() then return false end
-    local m = cfg.aimMethod
-    if m ~= "Тихий" and m ~= "Камера+Тихий" then return false end
-    return roll()
-end
-local function rayOn()
-    if not baseOn() then return false end
-    local m = cfg.aimMethod
-    if m == "Тихий" or m == "Камера+Тихий" or cfg.bulletFix then return roll() end
-    return false
-end
-local function spoofArg(v, mp, depth, tp)
-    local tv = typeof(v)
-    if tv == "Instance" then
-        if v:IsA("BasePart") and silentTarget and not (lp.Character and v:IsDescendantOf(lp.Character)) and entOf(v) then
-            return silentTarget, true
-        end
-        if v:IsA("Model") and silentEnt and entChars[v] then
-            return silentEnt.char, true
-        end
-    elseif tv == "Vector3" then
-        if mp and (v - mp).Magnitude < 14 then return tp, true end
-        if silentTarget and (v - silentTarget.Position).Magnitude < 25 then return tp, true end
-        if nearEnt(v) then return tp, true end
-        local mag = v.Magnitude
-        if mag > 0.9 and mag < 1.1 and v:Dot(camLookC) > 0.85 then
-            return (tp - camPosC).Unit, true
-        end
-        local rel = v - camPosC
-        if rel.Magnitude > 10 and rel.Unit:Dot(camLookC) > 0.95 then
-            return tp, true
-        end
-    elseif tv == "CFrame" then
-        if (mp and (v.Position - mp).Magnitude < 14) or nearEnt(v.Position) then
-            return CFrame.new(tp), true
-        end
-        if v.LookVector:Dot(camLookC) > 0.9 and (v.Position - camPosC).Magnitude < 20 then
-            return CFrame.lookAt(v.Position, tp), true
-        end
-    elseif tv == "table" and depth < 3 then
-        local copy, ch = {}, false
-        for k, x in pairs(v) do
-            local nv, c = spoofArg(x, mp, depth + 1, tp)
-            copy[k] = nv
-            if c then ch = true end
-        end
-        if ch then return copy, true end
-    end
-    return v, false
-end
-local oldNC, oldIdx
-pcall(function()
-    if not (hookmetamethod and getnamecallmethod and checkcaller) then return end
-    oldNC = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-        local m = getnamecallmethod()
-        if alive and not checkcaller() then
-            if cfg.antiKick and self == lp and type(m) == "string" and string.lower(m) == "kick" then
-                return nil
-            end
-            if silentPos and cfg.aim then
-                local full = silentOn()
-                local ray = full or rayOn()
-                if ray then
-                    local tp = curPos()
-                    if tp then
-                        if m == "Raycast" and self == workspace then
-                            local a = table.pack(...)
-                            if typeof(a[1]) == "Vector3" and typeof(a[2]) == "Vector3" and bulletRay(a[1], a[2]) then
-                                local toT = tp - a[1]
-                                if toT.Magnitude > 0.5 then
-                                    a[2] = toT.Unit * math.max(a[2].Magnitude, toT.Magnitude + 4)
-                                    if not cfg.aimWall then
-                                        local rp = RaycastParams.new()
-                                        rp.FilterType = Enum.RaycastFilterType.Include
-                                        rp.FilterDescendantsInstances = { silentTarget or silentEnt.char }
-                                        a[3] = rp
-                                        a.n = math.max(a.n, 3)
-                                    end
-                                    if setnamecallmethod then setnamecallmethod(m) end
-                                    return oldNC(self, table.unpack(a, 1, a.n))
-                                end
-                            end
-                        elseif (m == "FindPartOnRay" or m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist")
-                            and self == workspace then
-                            local a = table.pack(...)
-                            if typeof(a[1]) == "Ray" and bulletRay(a[1].Origin, a[1].Direction) then
-                                local r = a[1]
-                                local toT = tp - r.Origin
-                                if toT.Magnitude > 0.5 then
-                                    a[1] = Ray.new(r.Origin, toT.Unit * math.max(r.Direction.Magnitude, toT.Magnitude + 4))
-                                    if not cfg.aimWall then
-                                        a[2] = { silentTarget or silentEnt.char }
-                                        a[3], a[4] = nil, nil
-                                        a.n = 2
-                                        m = "FindPartOnRayWithWhitelist"
-                                    end
-                                    if setnamecallmethod then setnamecallmethod(m) end
-                                    return oldNC(self, table.unpack(a, 1, a.n))
-                                end
-                            end
-                        elseif full and (m == "ViewportPointToRay" or m == "ScreenPointToRay") and typeof(self) == "Instance" and self:IsA("Camera") then
-                            return Ray.new(camPosC, (tp - camPosC).Unit)
-                        elseif full and m == "GetMouseLocation" and self == UIS then
-                            local sv = workspace.CurrentCamera and workspace.CurrentCamera:WorldToViewportPoint(tp)
-                            if sv then return Vector2.new(sv.X, sv.Y) end
-                            return silentScrC
-                        elseif full and (m == "FireServer" or m == "InvokeServer") and cfg.remoteSpoof and typeof(self) == "Instance" then
-                            local a = table.pack(...)
-                            local okH, mh = pcall(function() return mouse.Hit end)
-                            local mp = (okH and typeof(mh) == "CFrame") and mh.Position or nil
-                            local ch = false
-                            for i = 1, a.n do
-                                local nv, c = spoofArg(a[i], mp, 0, tp)
-                                if c then a[i] = nv ch = true end
-                            end
-                            if ch then
-                                if setnamecallmethod then setnamecallmethod(m) end
-                                return oldNC(self, table.unpack(a, 1, a.n))
-                            end
-                        end
-                    end
-                    if setnamecallmethod then setnamecallmethod(m) end
-                end
-            end
-        end
-        return oldNC(self, ...)
-    end))
-    hooked = true
-end)
-pcall(function()
-    if not (hookmetamethod and checkcaller) then return end
-    oldIdx = hookmetamethod(game, "__index", wrap(function(self, k)
-        if self == mouse and alive and silentPos and type(k) == "string" and not checkcaller() and silentOn() then
-            local tp = curPos()
-            if tp then
-                if k == "Hit" then return CFrame.new(tp)
-                elseif k == "Target" then return silentTarget
-                elseif k == "X" or k == "Y" then
-                    local sv = workspace.CurrentCamera and workspace.CurrentCamera:WorldToViewportPoint(tp)
-                    local sx, sy = silentScrC.X, silentScrC.Y
-                    if sv then sx, sy = sv.X, sv.Y end
-                    if k == "X" then return sx end
-                    return sy - guiInsetC.Y
-                elseif k == "UnitRay" then return Ray.new(camPosC, (tp - camPosC).Unit)
-                end
-            end
-        end
-        return oldIdx(self, k)
-    end))
-end)
-if not hooked then notify("нет hookmetamethod: аим через камеру/мышь") end
+
+    EXT.spinStep(hum, hrp, dt, os.clock())
 end
 
--- ============ движение и прочее (ДОПИСАНО) ============
-local lastFb = 0
-local lastAntiAfk = 0
-local lastAntiKick = 0
-
-local function setNoclip(char, on)
-    for _, p in ipairs(char:GetDescendants()) do
-        if p:IsA("BasePart") and p.CanCollide then
-            if on then
-                p:SetAttribute("LeoHubCanCollide", true)
-                p.CanCollide = false
-            elseif p:GetAttribute("LeoHubCanCollide") then
-                p.CanCollide = true
-                p:SetAttribute("LeoHubCanCollide", nil)
-            end
-        end
-    end
-end
-
-local function noclipStep(char)
-    if not char then return end
-    for _, p in ipairs(char:GetDescendants()) do
-        if p:IsA("BasePart") then
-            if cfg.noclip then
-                if p.CanCollide then
-                    p:SetAttribute("LeoHubCanCollide", true)
-                    p.CanCollide = false
-                end
-            elseif p:GetAttribute("LeoHubCanCollide") then
-                p.CanCollide = true
-                p:SetAttribute("LeoHubCanCollide", nil)
-            end
-        end
-    end
-end
-
-local function flyStep(hum, hrp, dt)
-    if not cfg.fly then return end
+local function mainStep()
+    if not alive then return end
+    local now = os.clock()
+    now_clock = now
     local cam = workspace.CurrentCamera
     if not cam then return end
-    local move = Vector3.zero
-    local md = hum.MoveDirection
-    if md.Magnitude > 0 then
-        move = move + md.Unit
+    local dt = 1/60
+    local last = now
+    refreshEnts(cam.CFrame.Position, now)
+    local lockE, lockPos = nil, nil
+    if cfg.aim then
+        lockE = aimStep(cam, now)
+        if silentEnt then lockE = silentEnt end
+        lockPos = silentPos
     end
-    local look = cam.CFrame.LookVector
-    local right = cam.CFrame.RightVector
-    if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + look end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - look end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - right end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + right end
-    if flyUp then move = move + Vector3.new(0, 1, 0) end
-    if flyDown then move = move - Vector3.new(0, 1, 0) end
-    if move.Magnitude > 0 then move = move.Unit end
-    local target = move * cfg.flySpeed
-    flyVel = flyVel:Lerp(target, math.clamp(dt * 12, 0, 1))
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    hrp.CFrame = hrp.CFrame + flyVel * dt
-    hum.PlatformStand = false
-end
-
-local function infJumpStep(hum)
-    if not cfg.infjump then return end
-    if hum.JumpPower < 50 then
-        hum.JumpPower = 50
+    if cfg.esp then
+        for i = 1, entN do
+            local e = entList[i]
+            drawEsp(e, cam, cam.ViewportSize, lockE and lockE.key or nil, now)
+        end
+    else
+        for k, o in pairs(espObjs) do hideEsp(o) end
+    end
+    if updateRadar then updateRadar(cam, lockE and lockE.key or nil) end
+    updateAimVisuals(cam, lockE, lockPos, now)
+    if UI.animRobot then UI.animRobot(now) end
+    updateFx(now, dt)
+    if UI.status and now - statusT > 0.5 then
+        statusT = now
+        local s = string.format(
+            "AIM:%s  ESP:%s  FLY:%s  NOCLIP:%s\nFPS:%d  ENT:%d  FOV:%d",
+            cfg.aim and "on" or "off", cfg.esp and "on" or "off",
+            cfg.fly and "on" or "off", cfg.noclip and "on" or "off",
+            fpsShown, entN, cfg.fov
+        )
+        if UI.status.Text ~= s then UI.status.Text = s end
+        if UI.fpsLabel then setText(UI.fpsLabel, "FPS " .. fpsShown) end
+        if UI.pingLabel then
+            local p = round((getPing and getPing(now) or 0) * 1000)
+            setText(UI.pingLabel, "PING " .. p)
+        end
+        if UI.tgtLabel then
+            setText(UI.tgtLabel, lockE and string.sub(lockE.name, 1, 8) or "--")
+        end
     end
 end
 
-local function bhopStep(hum, dt)
-    if not cfg.bhop then return end
-    local state = hum:GetState()
-    if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
-        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-end
-
-connect(RunService.Heartbeat, function(dt)
-    safe("движение", function()
-        local char = lp.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-
-        upBtn.Visible = cfg.fly
-        dnBtn.Visible = cfg.fly
-        aimBtn.Visible = cfg.aim and cfg.aimTrigger == "Кнопка"
-
-        local now = os.clock()
-        if cfg.fullbright and not cfg.gfx and now - lastFb > 0.5 then
-            lastFb = now
-            fullbrightStep(true)
-        end
-        hitboxStep()
-        EXT.gfxStep(now)
-
-        if cfg.gravOn then
-            if workspace.Gravity ~= cfg.grav then workspace.Gravity = cfg.grav end
-            gravApplied = true
-        elseif gravApplied then
-            workspace.Gravity = origGrav
-            gravApplied = false
-        end
-        if not hum or not hrp then return end
-
-        -- скорость
-        if cfg.speedOn then
-            stat(hum)
-            if cfg.speedMode == "WalkSpeed" then
-                if hum.WalkSpeed ~= cfg.speed then hum.WalkSpeed = cfg.speed end
-            elseif not cfg.fly then
-                local md = hum.MoveDirection
-                local extra = cfg.speed - (stat(hum).ws or 16)
-                if md.Magnitude > 0 and extra > 0 and not hum.Sit then
-                    hrp.CFrame = hrp.CFrame + md.Unit * extra * dt
-                end
-            end
-        end
-
-        -- прыжок
-        if cfg.jumpOn then
-            stat(hum)
-            if hum.JumpPower ~= cfg.jump then hum.JumpPower = cfg.jump end
-        end
-        infJumpStep(hum)
-        bhopStep(hum, dt)
-
-        -- ноклип
-        noclipStep(char)
-
-        -- полёт
-        if cfg.fly then
-            flyStep(hum, hrp, dt)
-        elseif flyVel.Magnitude > 0.1 then
-            flyVel = Vector3.zero
-        end
-
-        -- вращение
-        if cfg.spin then
-            pcall(EXT.spinStep, hum, hrp, dt, now)
-        else
-            pcall(EXT.spinStep, hum, hrp, dt, now)
-        end
-
-        -- анти-афк
-        if cfg.antiAfk and now - lastAntiAfk > 14 then
-            lastAntiAfk = now
-            pcall(function()
-                local vu = lp:FindFirstChildOfClass("VirtualUser")
-                if vu then vu:CaptureController() vu:ClickButton1(Vector2.zero) end
-            end)
-        end
-
-        -- анти-кик (клиентский, на случай если хук не сработал)
-        if cfg.antiKick and now - lastAntiKick > 1 then
-            lastAntiKick = now
-            -- дополнительный слой: сброс Kick-попыток через метатаблицу уже в hookmetamethod
-        end
-    end)
-end)
-
--- ============ HUD: цель / пинг / фпс ============
-do
-local lastHud = 0
-local fpsAvg = 60
-connect(RunService.RenderStepped, function(dt)
-    if dt > 0 then fpsAvg = fpsAvg * 0.9 + (1 / dt) * 0.1 end
-    local now = os.clock()
-    if now - lastHud < 0.5 then return end
-    lastHud = now
-    safe("hud", function()
-        local t = UI.tgtLabel
-        if t then
-            if silentEnt and silentEnt.name then
-                t.Text = string.sub(silentEnt.name, 1, 10)
-            else
-                t.Text = "--"
-            end
-        end
-        local p = UI.pingLabel
-        if p then
-            local ok, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
-            p.Text = (ok and type(v) == "number") and (math.floor(v) .. "ms") or "--"
-        end
-        local f = UI.fpsLabel
-        if f then
-            f.Text = math.floor(fpsAvg) .. "fps"
-        end
-    end)
-end)
-end
-
--- ============ анимация декора ============
-do
-local lastAnim = 0
-connect(RunService.RenderStepped, function()
-    local now = os.clock()
-    if now - lastAnim < 1 / 30 then return end
-    local t = now
-    lastAnim = now
-    safe("анимация", function()
-        if UI.animRobot then UI.animRobot(t) end
-        if UI.rain then
-            for i, r in ipairs(UI.rain) do
-                r.y = r.y + r.v * (1 / 30)
-                if r.y > H + 20 then
-                    r.y = -RLEN * 12 - math.random(0, 60)
-                    for k = 1, RLEN do r.cs[k] = UI.rch() end
-                    r.l.Text = table.concat(r.cs, "\n")
-                end
-                r.l.Position = UDim2.fromOffset(r.x, r.y)
-            end
-        end
-        if UI.parts then
-            for i, p in ipairs(UI.parts) do
-                p.y = p.y + p.v * (1 / 30)
-                if p.y > H + 4 then p.y = -4 p.x = math.random(0, W) end
-                p.f.Position = UDim2.fromOffset(p.x, p.y)
-            end
-        end
-        if UI.scanFx and UI.scanFx.Visible then
-            local y = (t * 180) % (H + 100) - 60
-            UI.scanFx.Position = UDim2.fromOffset(0, y)
-        end
-        if UI.hLines then
-            for i, h in ipairs(UI.hLines) do
-                local off = (t * 40 + i * 30) % H
-                h.f.Position = UDim2.fromOffset(0, off)
-            end
-        end
-    end)
-end)
-end
-
--- ============ выгрузка ============
-local function unload()
+RunService.RenderStepped:Connect(function(dt)
     if not alive then return end
+    local now = os.clock()
+    now_clock = now
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    refreshEnts(cam.CFrame.Position, now)
+    local lockE, lockPos = nil, nil
+    if cfg.aim then
+        lockE = aimStep(cam, now)
+        if silentEnt then lockE = silentEnt end
+        lockPos = silentPos
+    end
+    if cfg.esp then
+        for i = 1, entN do
+            local e = entList[i]
+            drawEsp(e, cam, cam.ViewportSize, lockE and lockE.key or nil, now)
+        end
+    else
+        for k, o in pairs(espObjs) do hideEsp(o) end
+    end
+    if updateRadar then updateRadar(cam, lockE and lockE.key or nil) end
+    updateAimVisuals(cam, lockE, lockPos, now)
+    if UI.animRobot then UI.animRobot(now) end
+    updateFx(now, dt)
+    updateFps(dt)
+    moveStep(dt)
+    if UI.status and now - statusT > 0.5 then
+        statusT = now
+        local s = string.format(
+            "AIM:%s  ESP:%s  FLY:%s  NOCLIP:%s\nFPS:%d  ENT:%d  FOV:%d",
+            cfg.aim and "on" or "off", cfg.esp and "on" or "off",
+            cfg.fly and "on" or "off", cfg.noclip and "on" or "off",
+            fpsShown, entN, cfg.fov
+        )
+        if UI.status.Text ~= s then UI.status.Text = s end
+        if UI.fpsLabel then setText(UI.fpsLabel, "FPS " .. fpsShown) end
+        if UI.pingLabel then
+            local p = round((getPing and getPing(now) or 0) * 1000)
+            setText(UI.pingLabel, "PING " .. p)
+        end
+        if UI.tgtLabel then
+            setText(UI.tgtLabel, lockE and string.sub(lockE.name, 1, 8) or "--")
+        end
+    end
+end)
+
+-- ============ анти-афк, анти-кик ============
+task.spawn(function()
+    while alive do
+        task.wait(60)
+        if cfg.antiAfk then
+            pcall(function() lp:SetAttribute("antiAfk", os.time()) end)
+            pcall(function() UIS:IsKeyDown(Enum.KeyCode.Space) end)
+            pcall(function() if lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") then
+                lp.Character.HumanoidRootPart.CFrame = lp.Character.HumanoidRootPart.CFrame * CFrame.Angles(0, 0.001, 0)
+            end end)
+        end
+    end
+end)
+
+connect(lp.OnTeleport, function() alive = false end)
+
+connect(workspace.ChildAdded, function(c)
+    if c:IsA("Model") and Players:GetPlayerFromCharacter(c) == lp then
+        resetChar()
+    end
+end)
+
+env.LeoHubUnload = function()
     alive = false
-    pcall(function()
-        RunService:UnbindFromRenderStep(RS_NAME)
-    end)
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     conns = {}
-    pcall(function()
-        if cfg.noclip and lp.Character then setNoclip(lp.Character, false) end
-        if cfg.fullbright then fullbrightStep(false) end
-        if cfg.noRecoil then restoreRecoil() end
-        if cfg.gravOn then workspace.Gravity = origGrav end
-        if cfg.spin and lp.Character then
-            local hum = lp.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum.AutoRotate = true end
-        end
-        EXT.gfxRestore()
-        resetChar()
-    end)
-    pcall(function() if gui and gui.Parent then gui:Destroy() end end)
-    pcall(function() if espFolder and espFolder.Parent then espFolder:Destroy() end end)
-    pcall(function() if env.LeoHubUnload then env.LeoHubUnload = nil end end)
+    for _, o in pairs(espObjs) do pcall(function() destroyEsp(o) end) end
+    espObjs = {}
+    if env.LeoHubUnload == nil then return end
+    pcall(function() gui:Destroy() end)
+    pcall(function() espFolder:Destroy() end)
+    env.LeoHubUnload = nil
     notify("Leo Hub выгружен")
 end
-env.LeoHubUnload = unload
 
-notify("Leo Hub v17.1 загружен")
-return true
-
-end, function(e)
-    return tostring(e) .. "\n" .. debug.traceback()
-end)
+end) -- xpcall
 
 if not okMain then
-    fatal(errMain)
+    fatal("Главный блок упал: " .. tostring(errMain))
+end
+
+if alive then
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Leo Hub v18", Text = "Загружен. FOV, ESP, Aim готовы.", Duration = 5,
+        })
+    end)
 end
